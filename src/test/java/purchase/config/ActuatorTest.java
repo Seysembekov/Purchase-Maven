@@ -16,25 +16,33 @@ class ActuatorTest {
 
     @Autowired
     private MockMvc mockMvc;
+
     @Test
     void healthEndpointReturnsUp() throws Exception {
-
-        mockMvc.perform(get("/actuator/health")).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("UP"));
+        mockMvc.perform(get("/actuator/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"));
     }
+
     @Test
-    void infoEndpointIsAvailable() throws Exception {
+    void infoEndpointRequiresAuthentication() throws Exception {
         mockMvc.perform(get("/actuator/info"))
-                .andExpect(status().isOk());
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"))
+                .andExpect(jsonPath("$.message").value("valid token required"));
     }
 
     @Test
-    void environmentEndpointIsNotExposed() throws Exception {
+    void environmentEndpointIsProtected() throws Exception {
         mockMvc.perform(get("/actuator/env"))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
     }
-    @Test
-    void heapdumpEndpointIsNotExposed() throws Exception {
 
-        mockMvc.perform(get("/actuator/heapdump")).andExpect(status().isNotFound());
+    @Test
+    void heapdumpEndpointIsProtected() throws Exception {
+        mockMvc.perform(get("/actuator/heapdump"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
     }
 }

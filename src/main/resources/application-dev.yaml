@@ -7,6 +7,9 @@ spring:
     driver-class-name: org.postgresql.Driver
 
 app:
+  jwt:
+    issuer: purchase-management
+    secret: purchase-management-dev-jwt-secret-2026-classroom-only
   downstream:
     base-url: http://localhost:9090
     timeout: 2s

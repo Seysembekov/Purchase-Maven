@@ -1,15 +1,22 @@
+
 package purchase.config;
 
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import purchase.domain.DuplicatePurchase;
 import purchase.domain.Purchase;
 import purchase.domain.PurchaseId;
 import purchase.domain.PurchaseNotFound;
 import purchase.domain.rule.PurchaseRule;
 import purchase.domain.status.PurchaseStatus;
+import purchase.domain.status.Submitted;
+import purchase.domain.status.Approved;
 import purchase.persistence.PurchaseJpa;
 
 import java.math.BigDecimal;
@@ -17,6 +24,9 @@ import java.sql.SQLException;
 
 @Service
 public class PurchaseService {
+
+    private static final Logger log =
+            LoggerFactory.getLogger(PurchaseService.class);
 
     private final PurchaseRule rules;
     private final PurchaseJpa db;
@@ -53,6 +63,48 @@ public class PurchaseService {
     }
 
     @Transactional
+    @PreAuthorize("hasAnyRole('REQUESTER', 'MANAGER')")
+    public Purchase submit(PurchaseId purchaseId, String name) {
+
+        Purchase purchase = db.findById(purchaseId)
+                .orElseThrow(() -> new PurchaseNotFound(purchaseId));
+
+        move(purchase, new Submitted());
+
+        db.update(purchase);
+
+        log.info(
+                "Purchase {} submitted by {}",
+                purchaseId.value(),
+                name
+        );
+
+        return purchase;
+    }
+
+    @Transactional
+    @PreAuthorize("hasRole('MANAGER')")
+    public Purchase approve(PurchaseId purchaseId, String name) {
+
+        Purchase purchase = db.findById(purchaseId)
+                .orElseThrow(() -> new PurchaseNotFound(purchaseId));
+
+        purchase.markManagerApproved();
+
+        move(purchase, new Approved());
+
+        db.update(purchase);
+
+        log.info(
+                "Purchase {} approved by {}",
+                purchaseId.value(),
+                name
+        );
+
+        return purchase;
+    }
+
+    @Transactional
     public void register(Purchase purchase) {
         try {
             db.insert(purchase);
@@ -78,6 +130,7 @@ public class PurchaseService {
 
     @Transactional
     public void insertTwice(String businessKey) {
+
         Purchase first = new Purchase(
                 PurchaseId.newId(),
                 businessKey,
@@ -112,12 +165,12 @@ public class PurchaseService {
         }
     }
 
-    private boolean isUniqueConstraintViolation(
-            Throwable error
-    ) {
+    private boolean isUniqueConstraintViolation(Throwable error) {
+
         Throwable current = error;
 
         while (current != null) {
+
             if (current instanceof SQLException sqlException
                     && "23505".equals(sqlException.getSQLState())) {
                 return true;
