@@ -1,4 +1,5 @@
 let accessToken = null;
+let refreshToken = null;
 let selectedPurchaseId = null;
 
 const byId = (id) => document.getElementById(id);
@@ -20,46 +21,112 @@ function showResult(status, payload) {
     resultBox.textContent = lines.join("\n");
 }
 
-async function apiRequest(path, options = {}) {
-    const headers = new Headers(options.headers || {});
-    headers.set("X-Correlation-Id", crypto.randomUUID());
-    if (options.body) headers.set("Content-Type", "application/json");
-    if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
-    const response = await fetch(path, { ...options, headers });
-    let payload = null;
-    try { payload = await response.json(); } catch (_) { payload = { message: "Response body was empty or not JSON" }; }
+async function readJson(response) {
+    try { return await response.json(); }
+    catch (_) { return null; }
+}
+
+async function refreshTokens() {
+    if (!refreshToken) return false;
+
+    const response = await fetch("/api/v1/auth/refresh", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refreshToken })
+    });
+    const payload = await readJson(response);
+
+    if (!response.ok) {
+        accessToken = null;
+        refreshToken = null;
+        return false;
+    }
+
+    accessToken = payload.accessToken;
+    refreshToken = payload.refreshToken;
+    return true;
+}
+
+async function apiRequest(path, options = {}, allowRefresh = true) {
+    const send = () => {
+        const headers = new Headers(options.headers || {});
+        headers.set("X-Correlation-Id", crypto.randomUUID());
+        if (options.body) headers.set("Content-Type", "application/json");
+        if (accessToken && !path.startsWith("/api/v1/auth/")) {
+            headers.set("Authorization", `Bearer ${accessToken}`);
+        }
+        return fetch(path, { ...options, headers });
+    };
+
+    let response = await send();
+    let payload = await readJson(response);
+
+    if (response.status === 401 && allowRefresh && refreshToken
+            && !path.startsWith("/api/v1/auth/")) {
+        if (await refreshTokens()) {
+            response = await send();
+            payload = await readJson(response);
+        } else {
+            showResult(401, { message: "Session expired. Please sign in again." });
+            showLogin();
+            return { response, payload };
+        }
+    }
+
     showResult(response.status, payload);
     return { response, payload };
 }
 
-async function refreshIdentity(expiresIn) {
-    const { response, payload } = await apiRequest("/api/me");
-    if (!response.ok) throw new Error("Unable to load authenticated identity");
-    byId("identity-name").textContent = payload.username;
-    byId("identity-roles").textContent = (payload.authorities || []).join(", ");
-    byId("identity-expiry").textContent = `${Math.floor(expiresIn / 60)} minutes`;
+function clearSession() {
+    accessToken = null;
+    refreshToken = null;
+    byId("identity-name").textContent = "—";
+    byId("identity-roles").textContent = "—";
+    byId("session-panel").classList.add("hidden");
+    byId("workflow-panel").classList.add("hidden");
+    byId("login-panel").classList.remove("hidden");
+}
+
+function showLogin() {
+    clearSession();
+}
+
+async function establishSession(payload) {
+    accessToken = payload.accessToken;
+    refreshToken = payload.refreshToken;
+    byId("password").value = "";
+
+    const { response, payload: identity } = await apiRequest("/api/me", {}, false);
+    if (!response.ok) {
+        clearSession();
+        return;
+    }
+
+    byId("identity-name").textContent = identity.username;
+    byId("identity-roles").textContent = (identity.authorities || []).join(", ");
+    byId("identity-expiry").textContent = `${Math.floor(payload.expiresIn / 60)} minutes`;
     byId("login-panel").classList.add("hidden");
     byId("session-panel").classList.remove("hidden");
     byId("workflow-panel").classList.remove("hidden");
 }
 
-byId("login-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    accessToken = null;
+async function authenticate(path) {
     const username = byId("username").value;
     const password = byId("password").value;
-    const { response, payload } = await apiRequest("/api/v1/auth/login", {
+    const { response, payload } = await apiRequest(path, {
         method: "POST",
         body: JSON.stringify({ username, password })
-    });
-    if (!response.ok) return;
-    accessToken = payload.accessToken;
-    byId("password").value = "";
-    try {
-        await refreshIdentity(payload.expiresIn);
-    } catch (_) {
-        accessToken = null;
-    }
+    }, false);
+    if (response.ok) await establishSession(payload);
+}
+
+byId("login-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    await authenticate("/api/v1/auth/login");
+});
+
+byId("register-button").addEventListener("click", async () => {
+    await authenticate("/api/v1/auth/register");
 });
 
 byId("create-form").addEventListener("submit", async (event) => {
@@ -104,12 +171,13 @@ byId("approve-button").addEventListener("click", async () => {
     }
 });
 
-byId("logout-button").addEventListener("click", () => {
-    accessToken = null;
-    byId("identity-name").textContent = "—";
-    byId("identity-roles").textContent = "—";
-    byId("session-panel").classList.add("hidden");
-    byId("workflow-panel").classList.remove("hidden");
-    byId("login-panel").classList.remove("hidden");
-    resultBox.textContent = "Logged out. Use Read purchase to confirm that the next protected API call returns 401.";
+byId("logout-button").addEventListener("click", async () => {
+    if (refreshToken) {
+        await apiRequest("/api/v1/auth/logout", {
+            method: "POST",
+            body: JSON.stringify({ refreshToken })
+        }, false);
+    }
+    clearSession();
+    resultBox.textContent = "Logged out. The refresh token has been revoked.";
 });

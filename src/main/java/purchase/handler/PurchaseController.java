@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import jakarta.validation.Valid;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import purchase.config.PurchaseService;
 import purchase.domain.Purchase;
 import purchase.domain.PurchaseId;
@@ -21,6 +22,7 @@ import java.math.BigDecimal;
 import java.net.URI;
 
 @RestController
+@SecurityRequirement(name = "bearerAuth")
 @RequestMapping("/api/v1/purchases")
 public class PurchaseController {
     private final PurchaseService service;

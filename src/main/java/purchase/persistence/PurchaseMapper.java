@@ -44,32 +44,16 @@ public class PurchaseMapper {
         return entity;
     }
 
-    public void updateEntity(
-            Purchase purchase,
-            PurchaseEntity entity
-    ) {
+    public void updateEntity(Purchase purchase, PurchaseEntity entity) {
         if (purchase == null || entity == null) {
-            throw new IllegalArgumentException(
-                    "Purchase and entity are required"
-            );
+            throw new IllegalArgumentException("Purchase and entity are required");
         }
-
-        entity.setStatus(
-                toDatabaseStatus(purchase.getStatus())
-        );
-
-        entity.setManagerApproved(
-                purchase.isManagerApproved()
-        );
-
-        entity.setStockAvailable(
-                purchase.isStockAvailable()
-        );
-
-        entity.setDeliveryConfirmed(
-                purchase.isDeliveryConfirmed()
-        );
+        entity.setStatus(toDatabaseStatus(purchase.getStatus()));
+        entity.setManagerApproved(purchase.isManagerApproved());
+        entity.setStockAvailable(purchase.isStockAvailable());
+        entity.setDeliveryConfirmed(purchase.isDeliveryConfirmed());
     }
+
     public Purchase toDomain(PurchaseEntity entity) {
         if (entity == null) {
             throw new IllegalArgumentException(

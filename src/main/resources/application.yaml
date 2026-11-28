@@ -54,3 +54,7 @@ info:
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
+
+app:
+  auth:
+    refresh-token-days: 7

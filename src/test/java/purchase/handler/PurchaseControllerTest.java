@@ -1,6 +1,7 @@
 
 package purchase.handler;
-
+import org.springframework.test.context.ContextConfiguration;
+import purchase.config.Application;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -9,7 +10,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.security.oauth2.jwt.JwtException;
+import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -39,6 +40,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         PurchaseController.class,
         MeController.class
 })
+@ContextConfiguration(classes = Application.class)
 @Import({
         SecurityConfig.class,
         PurchaseExceptionHandler.class,
@@ -276,10 +278,11 @@ class PurchaseControllerTest {
                         .value("ROLE_REQUESTER"));
     }
 
+
     @Test
-    void invalidBearerTokenReturns401() throws Exception {
+    void invalidBearerTokenReturnsCustom401Body() throws Exception {
         when(jwtDecoder.decode("bad-token"))
-                .thenThrow(new JwtException("invalid token"));
+                .thenThrow(new BadJwtException("invalid token"));
 
         mockMvc.perform(get("/api/me")
                         .header("Authorization", "Bearer bad-token")
