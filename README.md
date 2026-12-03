@@ -93,3 +93,34 @@ matches application.properties or the DB_* environment variables.
 Run:
 
 mvn -q verify
+
+## Database-backed JWT authentication
+
+Authentication is stored in PostgreSQL using JPA entities and Flyway migration `V2__create_auth_tables.sql`.
+
+- `UserEntity` maps to `app_user`; `UserRepository` reads/writes users.
+- `RefreshTokenEntity` maps to `refresh_token`; `RefreshTokenRepository` reads/writes refresh tokens.
+- `DatabaseUserDetailsService` loads users for Spring Security password authentication.
+- `AuthService` registers, logs in, rotates refresh tokens, and logs out.
+
+Flyway creates the tables at application startup. Hibernate is configured with `ddl-auto: validate`, so Hibernate validates the schema but does not create it. Keep the existing `V1` migration unchanged.
+
+Authentication endpoints:
+
+- `POST /api/v1/auth/register` — create a REQUESTER user and return a token pair.
+- `POST /api/v1/auth/login` — verify credentials and return a token pair.
+- `POST /api/v1/auth/refresh` — accept `{ "refreshToken": "..." }`, revoke the old refresh token and return a new pair.
+- `POST /api/v1/auth/logout` — accept `{ "refreshToken": "..." }` and revoke it.
+
+Use the access token on protected API requests as `Authorization: Bearer <accessToken>`. The refresh token is a separate opaque value sent only to the refresh/logout endpoints. Only its SHA-256 hash is stored in the database.
+
+Run `mvn clean spring-boot:run` after replacing the project files. To verify the migration, run this query in the `css` database:
+
+```sql
+SELECT table_name
+FROM information_schema.tables
+WHERE table_schema = 'public'
+ORDER BY table_name;
+```
+
+Expected tables include `app_user`, `purchase_request`, `refresh_token`, and `flyway_schema_history`.

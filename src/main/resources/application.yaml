@@ -27,6 +27,7 @@ spring:
       mode: never
 
 server:
+  port: ${PORT:8080}
   error:
     include-stacktrace: never
     include-message: never
@@ -54,3 +55,11 @@ info:
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
+
+app:
+  auth:
+    refresh-token-days: 7
+
+logging:
+  pattern:
+    level: "%5p correlationId=%X{correlationId:-}"

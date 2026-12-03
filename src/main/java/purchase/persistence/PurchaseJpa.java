@@ -32,6 +32,18 @@ public class PurchaseJpa {
     }
 
     @Transactional
+    public void update(Purchase purchase) {
+        PurchaseEntity entity = entityManager.find(
+                PurchaseEntity.class,
+                java.util.UUID.fromString(purchase.getId().value())
+        );
+        if (entity == null) {
+            throw new purchase.domain.PurchaseNotFound(purchase.getId());
+        }
+        mapper.updateEntity(purchase, entity);
+    }
+
+    @Transactional
     public void flush() {
         entityManager.flush();
     }

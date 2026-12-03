@@ -3,13 +3,18 @@ package purchase.config;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import purchase.domain.BudgetPort;
+import purchase.domain.DownstreamRejected;
+import purchase.domain.DownstreamUnavailable;
 import purchase.domain.Purchase;
 import purchase.domain.PurchaseId;
+import purchase.domain.PurchasePort;
 import purchase.domain.rule.PurchaseRule;
 import purchase.domain.status.*;
 import purchase.persistence.PurchaseJpa;
 
 import java.math.BigDecimal;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -61,9 +66,10 @@ class PurchaseServiceTest {
         PurchaseRule rules = mock(PurchaseRule.class);
         PurchaseJpa db = mock(PurchaseJpa.class);
         PurchasePort port = mock(PurchasePort.class);
+        BudgetPort budget = mock(BudgetPort.class);
 
         PurchaseService testService =
-                new PurchaseService(rules, db, port);
+                new PurchaseService(rules, db, port, budget);
 
         Purchase purchase = purchase("PR-MOCK");
 
@@ -75,6 +81,70 @@ class PurchaseServiceTest {
         );
 
         verifyNoMoreInteractions(port);
+    }
+
+
+    @Test
+    void failedBudgetCheckLeavesPurchaseSubmitted() {
+        PurchaseRule rules = (purchase, target) -> { };
+        PurchaseJpa db = mock(PurchaseJpa.class);
+        PurchasePort port = mock(PurchasePort.class);
+        BudgetPort budget = mock(BudgetPort.class);
+        Purchase purchase = purchase("PR-BUDGET-FAIL");
+        purchase.changeStatus(new Submitted());
+        when(db.findById(purchase.getId())).thenReturn(Optional.of(purchase));
+        doThrow(new DownstreamUnavailable("downstream unavailable"))
+                .when(budget).checkBudget(purchase);
+
+        PurchaseService testService = new PurchaseService(rules, db, port, budget);
+
+        assertThrows(DownstreamUnavailable.class,
+                () -> testService.approve(purchase.getId(), "manager"));
+        assertEquals(new Submitted(), purchase.getStatus());
+        verify(db, never()).update(any(Purchase.class));
+        verify(budget, times(1)).checkBudget(purchase);
+    }
+
+
+    @Test
+    void rejectedBudgetCheckLeavesPurchaseSubmitted() {
+        PurchaseRule rules = (purchase, target) -> { };
+        PurchaseJpa db = mock(PurchaseJpa.class);
+        PurchasePort port = mock(PurchasePort.class);
+        BudgetPort budget = mock(BudgetPort.class);
+        Purchase purchase = purchase("PR-BUDGET-REJECTED");
+        purchase.changeStatus(new Submitted());
+        when(db.findById(purchase.getId())).thenReturn(Optional.of(purchase));
+        doThrow(new DownstreamRejected("downstream 400"))
+                .when(budget).checkBudget(purchase);
+
+        PurchaseService testService = new PurchaseService(rules, db, port, budget);
+
+        assertThrows(DownstreamRejected.class,
+                () -> testService.approve(purchase.getId(), "manager"));
+        assertEquals(new Submitted(), purchase.getStatus());
+        verify(db, never()).update(any(Purchase.class));
+        verify(budget, times(1)).checkBudget(purchase);
+        verifyNoInteractions(port);
+    }
+
+    @Test
+    void repeatedApprovalDoesNotCheckBudgetTwice() {
+        PurchaseRule rules = (purchase, target) -> { };
+        PurchaseJpa db = mock(PurchaseJpa.class);
+        PurchasePort port = mock(PurchasePort.class);
+        BudgetPort budget = mock(BudgetPort.class);
+        Purchase purchase = purchase("PR-BUDGET-ONCE");
+        purchase.changeStatus(new Submitted());
+        when(db.findById(purchase.getId())).thenReturn(Optional.of(purchase));
+
+        PurchaseService testService = new PurchaseService(rules, db, port, budget);
+
+        assertEquals(new Approved(), testService.approve(purchase.getId(), "manager").getStatus());
+        assertEquals(new Approved(), testService.approve(purchase.getId(), "manager").getStatus());
+
+        verify(budget, times(1)).checkBudget(purchase);
+        verify(db, times(1)).update(purchase);
     }
 
     private Purchase purchase(String key) {
