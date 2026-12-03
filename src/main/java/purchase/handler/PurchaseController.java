@@ -65,6 +65,8 @@ public class PurchaseController {
     @ApiResponse(responseCode = "200", description = "Purchase approved")
     @ApiResponse(responseCode = "401", description = "Authentication required")
     @ApiResponse(responseCode = "403", description = "Manager role required")
+    @ApiResponse(responseCode = "503", description = "Budget service unavailable")
+    @ApiResponse(responseCode = "422", description = "Budget service rejected the request")
     public ResponseEntity<PurchaseResponse> approve(@PathVariable String id, Authentication authentication) {
         return ResponseEntity.ok(toResponse(service.approve(parseId(id), authentication.getName())));
     }

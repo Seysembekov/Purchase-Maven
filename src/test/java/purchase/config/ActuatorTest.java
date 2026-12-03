@@ -33,16 +33,20 @@ class ActuatorTest {
     }
 
     @Test
-    void environmentEndpointIsProtected() throws Exception {
+    void environmentEndpointIsNotExposed() throws Exception {
         mockMvc.perform(get("/actuator/env"))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+                .andExpect(status().isNotFound());
     }
 
     @Test
-    void heapdumpEndpointIsProtected() throws Exception {
+    void heapdumpEndpointIsNotExposed() throws Exception {
         mockMvc.perform(get("/actuator/heapdump"))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void metricsEndpointIsNotExposed() throws Exception {
+        mockMvc.perform(get("/actuator/metrics"))
+                .andExpect(status().isNotFound());
     }
 }

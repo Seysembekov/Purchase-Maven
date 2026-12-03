@@ -27,6 +27,7 @@ spring:
       mode: never
 
 server:
+  port: ${PORT:8080}
   error:
     include-stacktrace: never
     include-message: never
@@ -58,3 +59,7 @@ springdoc:
 app:
   auth:
     refresh-token-days: 7
+
+logging:
+  pattern:
+    level: "%5p correlationId=%X{correlationId:-}"

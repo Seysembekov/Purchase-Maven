@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import purchase.domain.DownstreamRejected;
+import purchase.domain.DownstreamUnavailable;
 import purchase.domain.DuplicatePurchase;
 import purchase.domain.InvalidPurchaseId;
 import purchase.domain.PurchaseNotFound;
@@ -25,10 +27,26 @@ public class PurchaseExceptionHandler {
     private ResponseEntity<ApiErrorResponse> error(
             HttpStatus status, String code, String message, HttpServletRequest request
     ) {
-        String id = CorrelationIds.get(request);
+        String id = CorrelationIds.current();
         return ResponseEntity.status(status)
                 .header("X-Correlation-Id", id)
                 .body(new ApiErrorResponse(code, message, id));
+    }
+
+    @ExceptionHandler(DownstreamUnavailable.class)
+    public ResponseEntity<ApiErrorResponse> handleDownstreamUnavailable(
+            DownstreamUnavailable ex, HttpServletRequest request
+    ) {
+        return error(HttpStatus.SERVICE_UNAVAILABLE,
+                "DOWNSTREAM", "downstream unavailable", request);
+    }
+
+    @ExceptionHandler(DownstreamRejected.class)
+    public ResponseEntity<ApiErrorResponse> handleDownstreamRejected(
+            DownstreamRejected ex, HttpServletRequest request
+    ) {
+        return error(HttpStatus.UNPROCESSABLE_ENTITY,
+                "DOWNSTREAM_REJECTED", "downstream rejected the request", request);
     }
 
     @ExceptionHandler(InvalidPurchaseId.class)
@@ -87,8 +105,8 @@ public class PurchaseExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiErrorResponse> handleUnexpected(Exception ex, HttpServletRequest request) {
-        String id = CorrelationIds.get(request);
-        log.error("Unexpected error. Correlation ID: {}", id, ex);
+        String id = CorrelationIds.current();
+        log.error("unexpected error");
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .header("X-Correlation-Id", id)
                 .body(new ApiErrorResponse("INTERNAL", "unexpected error", id));

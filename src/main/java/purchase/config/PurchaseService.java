@@ -7,8 +7,12 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.transaction.annotation.Transactional;
+import purchase.domain.BudgetPort;
+import purchase.domain.DownstreamRejected;
+import purchase.domain.DownstreamUnavailable;
 import purchase.domain.DuplicatePurchase;
 import purchase.domain.Purchase;
+import purchase.domain.PurchasePort;
 import purchase.domain.PurchaseId;
 import purchase.domain.PurchaseNotFound;
 import purchase.domain.rule.PurchaseRule;
@@ -27,15 +31,18 @@ public class PurchaseService {
     private final PurchaseRule rules;
     private final PurchaseJpa db;
     private final PurchasePort port;
+    private final BudgetPort budget;
 
     public PurchaseService(
             @Qualifier("purchaseRule") PurchaseRule rules,
             PurchaseJpa db,
-            PurchasePort port
+            PurchasePort port,
+            BudgetPort budget
     ) {
         this.rules = rules;
         this.db = db;
         this.port = port;
+        this.budget = budget;
     }
 
     public void move(
@@ -67,7 +74,7 @@ public class PurchaseService {
         move(purchase, new Submitted());
         db.update(purchase);
 
-        log.info("Purchase {} submitted by {}", purchaseId.value(), name);
+        log.info("Purchase {} submitted", purchaseId.value());
         return purchase;
     }
 
@@ -77,12 +84,28 @@ public class PurchaseService {
         Purchase purchase = db.findById(purchaseId)
                 .orElseThrow(() -> new PurchaseNotFound(purchaseId));
 
-        // ApprovalRule checks this business fact before allowing the status move.
+        // A repeated approval is idempotent: do not reserve/check the budget twice.
+        if (purchase.getStatus() instanceof Approved) {
+            return purchase;
+        }
+
+        // The check is required and must succeed before the status can change.
         purchase.markManagerApproved();
+        rules.check(purchase, new Approved());
+        try {
+            budget.checkBudget(purchase);
+        } catch (DownstreamUnavailable ex) {
+            log.info("downstream unavailable");
+            throw ex;
+        } catch (DownstreamRejected ex) {
+            log.info("downstream rejected");
+            throw ex;
+        }
+
         move(purchase, new Approved());
         db.update(purchase);
 
-        log.info("Purchase {} approved by {}", purchaseId.value(), name);
+        log.info("Purchase {} approved", purchaseId.value());
         return purchase;
     }
 

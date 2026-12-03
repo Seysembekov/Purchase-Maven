@@ -1,7 +1,7 @@
 package purchase.security;
 
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.MDC;
 
 import java.util.UUID;
 
@@ -9,13 +9,17 @@ public final class CorrelationIds {
     private CorrelationIds() {
     }
 
-    public static String get(HttpServletRequest request) {
-        Object existing = request.getAttribute("correlationId");
-        if (existing instanceof String value && !value.isBlank()) {
-            return value;
+    public static String clean(String raw) {
+        if (raw == null || raw.isBlank() || raw.length() > 64
+                || raw.chars().anyMatch(Character::isWhitespace)) {
+            return UUID.randomUUID().toString();
         }
-        String value = request.getHeader("X-Correlation-Id");
-        return value == null || value.isBlank() ? UUID.randomUUID().toString() : value;
+        return raw;
+    }
+
+    public static String current() {
+        String id = MDC.get("correlationId");
+        return id == null || id.isBlank() ? "missing" : id;
     }
 
     public static void echo(HttpServletResponse response, String value) {

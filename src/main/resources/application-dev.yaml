@@ -9,7 +9,7 @@ spring:
 app:
   jwt:
     issuer: purchase-management
-    secret: purchase-management-dev-jwt-secret-2026-classroom-only
+    secret: ${CSS_JWT_SECRET}
   downstream:
     base-url: http://localhost:9090
     timeout: 2s

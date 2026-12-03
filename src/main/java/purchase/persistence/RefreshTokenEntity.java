@@ -2,6 +2,8 @@ package purchase.persistence;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
@@ -15,6 +17,7 @@ import java.util.UUID;
 @Table(name = "refresh_token")
 public class RefreshTokenEntity {
     @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
     @Column(nullable = false, columnDefinition = "uuid")
     private UUID id;
 
@@ -38,13 +41,13 @@ public class RefreshTokenEntity {
     }
 
     public RefreshTokenEntity(UserEntity user, String tokenHash, OffsetDateTime expiresAt) {
-        this.id = UUID.randomUUID();
         this.user = user;
         this.tokenHash = tokenHash;
         this.expiresAt = expiresAt;
         this.revoked = false;
     }
 
+    public UUID getId() { return id; }
     public UserEntity getUser() { return user; }
     public OffsetDateTime getExpiresAt() { return expiresAt; }
     public boolean isRevoked() { return revoked; }

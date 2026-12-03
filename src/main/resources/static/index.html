@@ -20,14 +20,16 @@
     </header>
 
     <section class="panel" id="login-panel">
-        <div class="section-heading"><span class="step">01</span><div><h2>Sign in</h2><p>Sign in with a database account or create a new REQUESTER account</p></div></div>
+        <div class="section-heading"><span class="step">01</span><div><h2>Account</h2><p>Register a new REQUESTER account or sign in</p></div></div>
         <form id="login-form">
             <label for="username">Username</label>
             <input id="username" name="username" autocomplete="username" required placeholder="Your username">
             <label for="password">Password</label>
-            <input id="password" name="password" type="password" autocomplete="current-password" required placeholder="Your password">
-            <button type="submit">Sign in</button>
-            <button type="button" id="register-button" class="secondary">Create account</button>
+            <input id="password" name="password" type="password" autocomplete="current-password" required placeholder="At least 8 characters">
+            <div class="actions">
+                <button type="submit">Sign in</button>
+                <button class="secondary" id="register-button" type="button">Register</button>
+            </div>
         </form>
     </section>
 
@@ -61,7 +63,7 @@
         <div class="section-heading"><span class="step">↳</span><div><h2>API response</h2><p>HTTP status and structured response details</p></div></div>
         <div id="result" class="result">No request has been sent yet.</div>
     </section>
-    <footer>Purchase Management · Same-origin Spring Boot application · No token stored in localStorage or URL</footer>
+    <footer>Purchase Management · Same-origin Spring Boot application · Tokens are kept in memory only</footer>
 </main>
 </body>
 </html>

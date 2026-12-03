@@ -1,26 +1,31 @@
 
 package purchase.handler;
-import org.springframework.test.context.ContextConfiguration;
-import purchase.config.Application;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
+import purchase.config.Application;
 import purchase.config.PurchaseService;
+import purchase.domain.DownstreamRejected;
+import purchase.domain.DownstreamUnavailable;
 import purchase.domain.DuplicatePurchase;
 import purchase.domain.Purchase;
 import purchase.domain.PurchaseId;
 import purchase.domain.PurchaseNotFound;
 import purchase.domain.status.Approved;
+import purchase.security.CorrelationIdFilter;
 import purchase.security.SecurityConfig;
 import purchase.security.JwtAuthenticationEntryPoint;
 import purchase.security.CustomAccessDeniedHandler;
@@ -43,6 +48,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ContextConfiguration(classes = Application.class)
 @Import({
         SecurityConfig.class,
+        CorrelationIdFilter.class,
         PurchaseExceptionHandler.class,
         JwtAuthenticationEntryPoint.class,
         CustomAccessDeniedHandler.class
@@ -52,6 +58,9 @@ class PurchaseControllerTest {
     @Autowired
     private MockMvc mockMvc;
 
+    @Autowired
+    private ObjectMapper objectMapper;
+
     @MockitoBean
     private PurchaseService service;
 
@@ -60,10 +69,24 @@ class PurchaseControllerTest {
 
     private RequestPostProcessor requester() {
         return jwt()
-                .jwt(token -> token.subject("requester-dev"))
+                .jwt(token -> token
+                        .subject("requester-dev")
+                        .claim("token_type", "access")
+                        .claim("roles", List.of("REQUESTER"))
+                )
                 .authorities(
                         new SimpleGrantedAuthority("ROLE_REQUESTER")
                 );
+    }
+
+
+    private RequestPostProcessor manager() {
+        return jwt()
+                .jwt(token -> token
+                        .subject("manager-dev")
+                        .claim("token_type", "access")
+                        .claim("roles", List.of("MANAGER")))
+                .authorities(new SimpleGrantedAuthority("ROLE_MANAGER"));
     }
 
     private Jwt testJwt(String token, String username, String role) {
@@ -72,6 +95,7 @@ class PurchaseControllerTest {
         return Jwt.withTokenValue(token)
                 .header("alg", "HS256")
                 .subject(username)
+                .claim("token_type", "access")
                 .claim("roles", List.of(role))
                 .issuedAt(now)
                 .expiresAt(now.plusSeconds(900))
@@ -82,10 +106,12 @@ class PurchaseControllerTest {
     void anonymousReadReturns401() throws Exception {
         mockMvc.perform(get(
                         "/api/v1/purchases/" + UUID.randomUUID()
-                ))
+                ).header("X-Correlation-Id", "desk-401"))
                 .andExpect(status().isUnauthorized())
+                .andExpect(header().string("X-Correlation-Id", "desk-401"))
                 .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"))
-                .andExpect(jsonPath("$.message").value("valid token required"));
+                .andExpect(jsonPath("$.message").value("valid token required"))
+                .andExpect(jsonPath("$.correlationId").value("desk-401"));
 
         verifyNoInteractions(service);
     }
@@ -140,6 +166,7 @@ class PurchaseControllerTest {
                 .andExpect(jsonPath("$.code").value("VALIDATION"))
                 .andExpect(jsonPath("$.message")
                         .value(org.hamcrest.Matchers.containsString("title")))
+                .andExpect(header().string("X-Correlation-Id", "test-123"))
                 .andExpect(jsonPath("$.correlationId").value("test-123"));
 
         verify(service, never()).register(any(Purchase.class));
@@ -219,12 +246,14 @@ class PurchaseControllerTest {
         mockMvc.perform(post(
                         "/api/v1/purchases/" + UUID.randomUUID() + "/approve"
                 )
-                        .header("Authorization", "Bearer requester-token"))
+                        .header("Authorization", "Bearer requester-token")
+                        .header("X-Correlation-Id", "desk-403"))
                 .andExpect(status().isForbidden())
+                .andExpect(header().string("X-Correlation-Id", "desk-403"))
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"))
                 .andExpect(jsonPath("$.message")
                         .value("not allowed for your role"))
-                .andExpect(jsonPath("$.correlationId").isNotEmpty());
+                .andExpect(jsonPath("$.correlationId").value("desk-403"));
 
         verifyNoInteractions(service);
     }
@@ -268,6 +297,70 @@ class PurchaseControllerTest {
         );
     }
 
+
+    @Test
+    void generatedCorrelationIdIsSharedByResponseHeaderAndErrorBody() throws Exception {
+        var result = mockMvc.perform(get("/api/v1/purchases/not-a-uuid").with(requester()))
+                .andExpect(status().isBadRequest())
+                .andReturn();
+
+        String headerId = result.getResponse().getHeader("X-Correlation-Id");
+        String bodyId = objectMapper.readTree(result.getResponse().getContentAsString())
+                .get("correlationId").asText();
+        org.junit.jupiter.api.Assertions.assertEquals(headerId, bodyId);
+        org.junit.jupiter.api.Assertions.assertEquals(headerId,
+                UUID.fromString(headerId).toString());
+    }
+
+    @Test
+    void longCorrelationIdIsReplacedOnce() throws Exception {
+        String tooLong = "x".repeat(65);
+        var result = mockMvc.perform(get("/api/v1/purchases/not-a-uuid")
+                        .with(requester())
+                        .header("X-Correlation-Id", tooLong))
+                .andExpect(status().isBadRequest())
+                .andReturn();
+
+        String headerId = result.getResponse().getHeader("X-Correlation-Id");
+        String bodyId = objectMapper.readTree(result.getResponse().getContentAsString())
+                .get("correlationId").asText();
+        org.junit.jupiter.api.Assertions.assertEquals(headerId, bodyId);
+        org.junit.jupiter.api.Assertions.assertNotEquals(tooLong, headerId);
+    }
+
+    @Test
+    void requiredBudgetTimeoutReturns503AndKeepsCorrelationId() throws Exception {
+        String id = UUID.randomUUID().toString();
+        when(service.approve(any(PurchaseId.class), eq("manager-dev")))
+                .thenThrow(new DownstreamUnavailable("downstream unavailable"));
+
+        mockMvc.perform(post("/api/v1/purchases/" + id + "/approve")
+                        .with(manager())
+                        .header("X-Correlation-Id", "purchase-503"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(header().string("X-Correlation-Id", "purchase-503"))
+                .andExpect(jsonPath("$.code").value("DOWNSTREAM"))
+                .andExpect(jsonPath("$.message").value("downstream unavailable"))
+                .andExpect(jsonPath("$.correlationId").value("purchase-503"));
+    }
+
+    @Test
+    void requiredBudgetRejectionReturns422() throws Exception {
+        String id = UUID.randomUUID().toString();
+        when(service.approve(any(PurchaseId.class), eq("manager-dev")))
+                .thenThrow(new DownstreamRejected("downstream 400"));
+
+        mockMvc.perform(post("/api/v1/purchases/" + id + "/approve")
+                        .with(manager())
+                        .header("X-Correlation-Id", "purchase-422"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(header().string("X-Correlation-Id", "purchase-422"))
+                .andExpect(jsonPath("$.code").value("DOWNSTREAM_REJECTED"))
+                .andExpect(jsonPath("$.message")
+                        .value("downstream rejected the request"))
+                .andExpect(jsonPath("$.correlationId").value("purchase-422"));
+    }
+
     @Test
     void meReturnsCurrentUser() throws Exception {
         mockMvc.perform(get("/api/me")
@@ -277,7 +370,6 @@ class PurchaseControllerTest {
                 .andExpect(jsonPath("$.authorities[0]")
                         .value("ROLE_REQUESTER"));
     }
-
 
     @Test
     void invalidBearerTokenReturnsCustom401Body() throws Exception {

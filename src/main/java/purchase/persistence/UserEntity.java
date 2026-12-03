@@ -2,6 +2,8 @@ package purchase.persistence;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
@@ -12,6 +14,7 @@ import java.util.UUID;
 @Table(name = "app_user")
 public class UserEntity {
     @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
     @Column(nullable = false, columnDefinition = "uuid")
     private UUID id;
 
@@ -30,11 +33,10 @@ public class UserEntity {
     protected UserEntity() {
     }
 
-    public UserEntity(String username, String passwordHash, String role) {
-        this.id = UUID.randomUUID();
+    public UserEntity(String username, String passwordHash) {
         this.username = username;
         this.passwordHash = passwordHash;
-        this.role = role;
+        this.role = "REQUESTER";
     }
 
     public UUID getId() { return id; }
