@@ -4,7 +4,7 @@ services:
     environment:
       POSTGRES_DB: css
       POSTGRES_USER: css
-      POSTGRES_PASSWORD: css
+      POSTGRES_PASSWORD: ${CSS_DB_PASSWORD:-css}
     ports:
       - "5432:5432"
     volumes:
@@ -14,5 +14,26 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  app:
+    image: purchase-status-lab:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      CSS_DB_URL: jdbc:postgresql://postgres:5432/css
+      CSS_DB_USER: css
+      CSS_DB_PASSWORD: ${CSS_DB_PASSWORD:-css}
+      CSS_JWT_SECRET: ${CSS_JWT_SECRET:?Set CSS_JWT_SECRET in your local .env file}
+      APP_DOWNSTREAM_BASEURL: ${APP_DOWNSTREAM_BASEURL:-http://host.docker.internal:9090}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
 volumes:
   purchase_status_pgdata:
