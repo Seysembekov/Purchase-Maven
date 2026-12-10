@@ -1,0 +1,64 @@
+spring:
+  application:
+    name: auth-service
+  profiles:
+    default: dev
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+    out-of-order: false
+    clean-disabled: true
+  sql:
+    init:
+      mode: never
+
+server:
+  port: ${PORT:8080}
+  error:
+    include-stacktrace: never
+    include-message: never
+    include-binding-errors: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+  info:
+    env:
+      enabled: false
+
+info:
+  app:
+    name: Auth Service
+    description: Identity, authentication and role management
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+logging:
+  pattern:
+    level: "%5p correlationId=%X{correlationId:-}"
+
+app:
+  auth:
+    refresh-token-days: ${AUTH_REFRESH_TOKEN_DAYS:7}
+    cleanup-cron: "${AUTH_REFRESH_TOKEN_CLEANUP_CRON:0 15 3 * * *}"
+  registration:
+    enabled: ${AUTH_REGISTRATION_ENABLED:true}
+  bootstrap-manager:
+    username: ${AUTH_BOOTSTRAP_MANAGER_USERNAME:}
+    password: ${AUTH_BOOTSTRAP_MANAGER_PASSWORD:}

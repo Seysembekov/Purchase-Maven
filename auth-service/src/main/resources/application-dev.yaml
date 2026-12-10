@@ -1,0 +1,11 @@
+spring:
+  datasource:
+    url: ${AUTH_DB_URL:jdbc:postgresql://localhost:55434/identity_db}
+    username: ${AUTH_DB_USER:identity}
+    password: ${AUTH_DB_PASSWORD:identity_dev_password}
+    driver-class-name: org.postgresql.Driver
+
+app:
+  jwt:
+    issuer: ${APP_JWT_ISSUER:purchase-management}
+    secret: ${APP_JWT_SECRET:local-development-only-secret-change-me-32-bytes}
