@@ -1,0 +1,248 @@
+name: ci-cd
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: purchase-management-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: Test and validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: |
+            auth-service/pom.xml
+            purchase-service/pom.xml
+
+      - name: Verify Auth Service
+        working-directory: auth-service
+        run: mvn -B verify
+
+      - name: Verify Purchase Service
+        working-directory: purchase-service
+        run: mvn -B verify
+
+      - name: Validate Docker Compose
+        run: |
+          cat > "$RUNNER_TEMP/compose-ci.env" <<'EOF_ENV'
+          AUTH_DB_PASSWORD=ci-only-password
+          PURCHASE_DB_PASSWORD=ci-only-password
+          APP_JWT_SECRET=ci-only-secret-value-for-validation
+          APP_JWT_ISSUER=ci-validation
+          EOF_ENV
+          IMAGE_NAMESPACE=ghcr.io/ci IMAGE_TAG=ci docker compose \
+            --env-file "$RUNNER_TEMP/compose-ci.env" \
+            -f docker-compose.yml \
+            -f docker-compose.registry.yml \
+            config --quiet
+
+      - name: Validate Nginx configuration
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" \
+            nginx:1.28-alpine nginx -t
+
+  publish-auth:
+    name: Build and publish Auth Service
+    needs: ci
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      owner: ${{ steps.vars.outputs.owner }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Normalize package owner
+        id: vars
+        run: echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Auth Service
+        uses: docker/build-push-action@v6
+        with:
+          context: ./auth-service
+          file: ./auth-service/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ steps.vars.outputs.owner }}/purchase-management-auth-service:${{ github.sha }}
+            ghcr.io/${{ steps.vars.outputs.owner }}/purchase-management-auth-service:latest
+          cache-from: type=gha,scope=auth-service
+          cache-to: type=gha,mode=max,scope=auth-service
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+
+  publish-purchase:
+    name: Build and publish Purchase Service
+    needs: ci
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      owner: ${{ steps.vars.outputs.owner }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Normalize package owner
+        id: vars
+        run: echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Purchase Service
+        uses: docker/build-push-action@v6
+        with:
+          context: ./purchase-service
+          file: ./purchase-service/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ steps.vars.outputs.owner }}/purchase-management-purchase-service:${{ github.sha }}
+            ghcr.io/${{ steps.vars.outputs.owner }}/purchase-management-purchase-service:latest
+          cache-from: type=gha,scope=purchase-service
+          cache-to: type=gha,mode=max,scope=purchase-service
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+
+  deploy:
+    name: Deploy to Oracle VM
+    needs:
+      - publish-auth
+      - publish-purchase
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    env:
+      ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+      ORACLE_USER: ${{ secrets.ORACLE_USER }}
+      ORACLE_APP_DIR: ${{ secrets.ORACLE_APP_DIR }}
+      ORACLE_SSH_PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+      ORACLE_SSH_KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+      GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Validate deployment settings
+        run: |
+          test -n "$ORACLE_HOST"
+          test -n "$ORACLE_USER"
+          test -n "$ORACLE_APP_DIR"
+          test -n "$ORACLE_SSH_PRIVATE_KEY"
+          test -n "$ORACLE_SSH_KNOWN_HOSTS"
+
+      - name: Configure SSH
+        run: |
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$ORACLE_SSH_PRIVATE_KEY" > "$HOME/.ssh/id_ed25519"
+          chmod 600 "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$ORACLE_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/id_ed25519" > /dev/null
+
+      - name: Copy deployment configuration
+        run: |
+          SSH_OPTS="-i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes"
+          ssh $SSH_OPTS "$ORACLE_USER@$ORACLE_HOST" "mkdir -p '$ORACLE_APP_DIR/nginx'"
+          scp $SSH_OPTS docker-compose.yml docker-compose.registry.yml "$ORACLE_USER@$ORACLE_HOST:$ORACLE_APP_DIR/"
+          scp $SSH_OPTS nginx/nginx.conf "$ORACLE_USER@$ORACLE_HOST:$ORACLE_APP_DIR/nginx/nginx.conf"
+
+      - name: Log in to GHCR on Oracle VM
+        run: |
+          printf '%s' "$GHCR_TOKEN" | ssh \
+            -i "$HOME/.ssh/id_ed25519" \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            "$ORACLE_USER@$ORACLE_HOST" \
+            "docker login ghcr.io -u '$GITHUB_ACTOR' --password-stdin"
+
+      - name: Pull and deploy
+        env:
+          IMAGE_NAMESPACE: ghcr.io/${{ needs.publish-auth.outputs.owner }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          ssh \
+            -i "$HOME/.ssh/id_ed25519" \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            "$ORACLE_USER@$ORACLE_HOST" \
+            "APP_DIR='$ORACLE_APP_DIR' IMAGE_NAMESPACE='$IMAGE_NAMESPACE' IMAGE_TAG='$IMAGE_TAG' bash -s" <<'REMOTE_SCRIPT'
+          set -euo pipefail
+          cd "$APP_DIR"
+          test -s .env
+          umask 077
+          printf 'IMAGE_NAMESPACE=%s\nIMAGE_TAG=%s\n' "$IMAGE_NAMESPACE" "$IMAGE_TAG" > .deploy.env
+          dc() {
+            docker compose --env-file .env --env-file .deploy.env -f docker-compose.yml -f docker-compose.registry.yml "$@"
+          }
+          dc config --quiet
+          dc pull
+          docker logout ghcr.io > /dev/null
+          dc up -d --no-build --remove-orphans
+          for attempt in $(seq 1 48); do
+            ready=1
+            for service in identity-db purchase-db auth-service purchase-service gateway; do
+              container_id=$(dc ps -q "$service" || true)
+              if [ -z "$container_id" ]; then
+                ready=0
+                continue
+              fi
+              if [ "$service" = gateway ]; then
+                status=$(docker inspect --format '{{.State.Status}}' "$container_id")
+                [ "$status" = running ] || ready=0
+              else
+                status=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container_id")
+                [ "$status" = healthy ] || ready=0
+              fi
+            done
+            if [ "$ready" -eq 1 ]; then
+              dc ps
+              exit 0
+            fi
+            sleep 5
+          done
+          dc ps
+          dc logs --tail=120 auth-service purchase-service gateway
+          exit 1
+          REMOTE_SCRIPT
