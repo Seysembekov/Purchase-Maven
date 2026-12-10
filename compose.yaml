@@ -1,39 +1,118 @@
+name: purchase-management
+
 services:
-  postgres:
+  identity-db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: css
-      POSTGRES_USER: css
-      POSTGRES_PASSWORD: ${CSS_DB_PASSWORD:-css}
+      POSTGRES_DB: identity_db
+      POSTGRES_USER: identity
+      POSTGRES_PASSWORD: ${AUTH_DB_PASSWORD:?Set AUTH_DB_PASSWORD in the root .env}
     ports:
-      - "5432:5432"
+      - "55434:5432"
     volumes:
-      - purchase_status_pgdata:/var/lib/postgresql/data
+      - identity_service_pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U css -d css"]
+      test: ["CMD-SHELL", "pg_isready -U identity -d identity_db"]
       interval: 5s
       timeout: 3s
       retries: 10
+      start_period: 10s
+    mem_limit: 1g
+    restart: unless-stopped
+    logging: &default-logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
-  app:
-    image: purchase-status-lab:local
+  auth-service:
     build:
-      context: .
+      context: ./auth-service
       dockerfile: Dockerfile
     depends_on:
-      postgres:
+      identity-db:
         condition: service_healthy
     ports:
-      - "8080:8080"
+      - "8082:8080"
     environment:
       SPRING_PROFILES_ACTIVE: prod
-      CSS_DB_URL: jdbc:postgresql://postgres:5432/css
-      CSS_DB_USER: css
-      CSS_DB_PASSWORD: ${CSS_DB_PASSWORD:-css}
-      CSS_JWT_SECRET: ${CSS_JWT_SECRET:?Set CSS_JWT_SECRET in your local .env file}
-      APP_DOWNSTREAM_BASEURL: ${APP_DOWNSTREAM_BASEURL:-http://host.docker.internal:9090}
+      AUTH_DB_URL: jdbc:postgresql://identity-db:5432/identity_db
+      AUTH_DB_USER: identity
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?Set AUTH_DB_PASSWORD in the root .env}
+      APP_JWT_SECRET: ${APP_JWT_SECRET:?Set APP_JWT_SECRET in the root .env}
+      APP_JWT_ISSUER: ${APP_JWT_ISSUER:?Set APP_JWT_ISSUER in the root .env}
+      AUTH_REFRESH_TOKEN_DAYS: ${AUTH_REFRESH_TOKEN_DAYS:-7}
+      AUTH_REGISTRATION_ENABLED: ${AUTH_REGISTRATION_ENABLED:-true}
+      AUTH_BOOTSTRAP_MANAGER_USERNAME: ${AUTH_BOOTSTRAP_MANAGER_USERNAME:-}
+      AUTH_BOOTSTRAP_MANAGER_PASSWORD: ${AUTH_BOOTSTRAP_MANAGER_PASSWORD:-}
+    mem_limit: 2g
+    init: true
+    restart: unless-stopped
+    logging: *default-logging
+
+  purchase-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: purchase_db
+      POSTGRES_USER: purchase
+      POSTGRES_PASSWORD: ${PURCHASE_DB_PASSWORD:?Set PURCHASE_DB_PASSWORD in the root .env}
+    ports:
+      - "55433:5432"
+    volumes:
+      - purchase_service_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U purchase -d purchase_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    mem_limit: 1g
+    restart: unless-stopped
+    logging: *default-logging
+
+  purchase-service:
+    build:
+      context: ./purchase-service
+      dockerfile: Dockerfile
+    depends_on:
+      purchase-db:
+        condition: service_healthy
+    ports:
+      - "8081:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      PURCHASE_DB_URL: jdbc:postgresql://purchase-db:5432/purchase_db
+      PURCHASE_DB_USER: purchase
+      PURCHASE_DB_PASSWORD: ${PURCHASE_DB_PASSWORD:?Set PURCHASE_DB_PASSWORD in the root .env}
+      APP_JWT_SECRET: ${APP_JWT_SECRET:?Set APP_JWT_SECRET in the root .env}
+      APP_JWT_ISSUER: ${APP_JWT_ISSUER:?Set APP_JWT_ISSUER in the root .env}
+      BUDGET_SERVICE_URL: ${BUDGET_SERVICE_URL:-http://host.docker.internal:9090}
+      BUDGET_TIMEOUT: ${BUDGET_TIMEOUT:-2s}
+      APPROVAL_RESERVATION_TTL: ${APPROVAL_RESERVATION_TTL:-30s}
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    mem_limit: 2g
+    init: true
+    restart: unless-stopped
+    logging: *default-logging
+
+  gateway:
+    image: nginx:1.28-alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      purchase-service:
+        condition: service_healthy
+    mem_limit: 128m
+    restart: unless-stopped
+    logging: *default-logging
 
 volumes:
-  purchase_status_pgdata:
+  identity_service_pgdata:
+    name: identity_service_pgdata
+  purchase_service_pgdata:
+    name: purchase_service_pgdata
