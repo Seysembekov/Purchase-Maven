@@ -1,0 +1,6 @@
+services:
+  auth-service:
+    image: ${IMAGE_NAMESPACE}/purchase-management-auth-service:${IMAGE_TAG}
+
+  purchase-service:
+    image: ${IMAGE_NAMESPACE}/purchase-management-purchase-service:${IMAGE_TAG}
