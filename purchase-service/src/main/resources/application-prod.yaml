@@ -1,0 +1,14 @@
+spring:
+  datasource:
+    url: ${PURCHASE_DB_URL}
+    username: ${PURCHASE_DB_USER}
+    password: ${PURCHASE_DB_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+
+app:
+  jwt:
+    issuer: ${APP_JWT_ISSUER:purchase-management}
+    secret: ${APP_JWT_SECRET}
+  downstream:
+    base-url: ${BUDGET_SERVICE_URL}
+    timeout: ${BUDGET_TIMEOUT:2s}
