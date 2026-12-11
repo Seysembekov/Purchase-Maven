@@ -9,6 +9,4 @@ app:
   jwt:
     issuer: ${APP_JWT_ISSUER:purchase-management}
     secret: ${APP_JWT_SECRET:local-development-only-secret-change-me-32-bytes}
-  downstream:
-    base-url: ${BUDGET_SERVICE_URL:http://localhost:9090}
-    timeout: ${BUDGET_TIMEOUT:2s}
+

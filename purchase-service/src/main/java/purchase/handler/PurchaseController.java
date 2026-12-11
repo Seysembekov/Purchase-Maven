@@ -88,8 +88,7 @@ public class PurchaseController {
 
     @PostMapping("/{id}/approve")
     @Operation(summary = "Approve a submitted purchase after a budget check (MANAGER only)")
-    @ApiResponse(responseCode = "503", description = "Budget Service unavailable")
-    @ApiResponse(responseCode = "422", description = "Budget Service rejected the request")
+    @ApiResponse(responseCode = "422", description = "Purchase total exceeds the configured per-purchase budget limit")
     public ResponseEntity<PurchaseResponse> approve(
             @PathVariable String id, Authentication authentication) {
         return ResponseEntity.ok(toResponse(service.approve(

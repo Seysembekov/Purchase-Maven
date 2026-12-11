@@ -7,22 +7,13 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import purchase.config.Application;
-import purchase.domain.BudgetPort;
-import purchase.domain.DownstreamUnavailable;
 import purchase.domain.Purchase;
 
 import java.util.UUID;
 
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.reset;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -37,15 +28,11 @@ class PurchaseControllerTest {
     @Autowired
     private JdbcTemplate jdbc;
 
-    @MockitoBean
-    private BudgetPort budgetPort;
 
     @BeforeEach
     void cleanDatabase() {
-        jdbc.update("DELETE FROM purchase_status_history");
         jdbc.update("DELETE FROM purchase_request");
 
-        reset(budgetPort);
     }
 
     private RequestPostProcessor requester(String subject) {
@@ -205,7 +192,7 @@ class PurchaseControllerTest {
                 .andExpect(jsonPath("$[4].newStatus").value("COMPLETED"))
                 .andExpect(jsonPath("$[0].changeReason").value("Purchase created"))
                 .andExpect(jsonPath("$[2].changeReason").value(
-                        "Manager approved after successful budget check"
+                        "Manager approved after internal budget validation"
                 ))
                 .andExpect(jsonPath("$[2].correlationId").isNotEmpty());
 
@@ -215,10 +202,6 @@ class PurchaseControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("COMPLETED"));
 
-        verify(
-                budgetPort,
-                times(1)
-        ).checkBudget(any(Purchase.class), anyString());
     }
 
     @Test
@@ -260,6 +243,71 @@ class PurchaseControllerTest {
     }
 
     @Test
+    void purchaseAboveConfiguredBudgetIsRejectedAndRemainsSubmitted()
+            throws Exception {
+
+        String response = mockMvc.perform(
+                        post("/api/v1/purchases")
+                                .with(requester("alice"))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                    {
+                                      "businessKey":"PR-BUDGET-FAIL",
+                                      "title":"Laptop",
+                                      "quantity":2,
+                                      "price":600000.00
+                                    }
+                                    """)
+                )
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        String id = com.jayway.jsonpath.JsonPath.read(
+                response,
+                "$.id"
+        );
+
+        mockMvc.perform(
+                        post("/api/v1/purchases/" + id + "/submit")
+                                .with(requester("alice"))
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUBMITTED"));
+
+        mockMvc.perform(
+                        post("/api/v1/purchases/" + id + "/approve")
+                                .with(manager())
+                )
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("BUDGET_EXCEEDED"));
+
+        Object[] state = jdbc.queryForObject(
+                """
+                SELECT status, manager_approved
+                FROM purchase_request
+                WHERE id = ?
+                """,
+                (rs, rowNum) -> new Object[]{
+                        rs.getString("status"),
+                        rs.getBoolean("manager_approved")
+                },
+                UUID.fromString(id)
+        );
+
+        org.junit.jupiter.api.Assertions.assertEquals(
+                "SUBMITTED",
+                state[0]
+        );
+
+        org.junit.jupiter.api.Assertions.assertEquals(
+                false,
+                state[1]
+        );
+    }
+
+    @Test
     void stableUserIdClaimIsUsedAsPurchaseOwnerWhenProvided() throws Exception {
         String userId = UUID.randomUUID().toString();
 
@@ -289,116 +337,7 @@ class PurchaseControllerTest {
                 .andExpect(jsonPath("$.createdBy").value(userId));
     }
 
-    @Test
-    void activeApprovalReservationReturnsConflictWithoutCallingBudget() throws Exception {
-        String response = mockMvc.perform(post("/api/v1/purchases")
-                        .with(requester("alice"))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "businessKey":"PR-APPROVAL-BUSY",
-                                  "title":"Laptop",
-                                  "quantity":1,
-                                  "price":100.00
-                                }
-                                """))
-                .andExpect(status().isCreated())
-                .andReturn()
-                .getResponse()
-                .getContentAsString();
 
-        String id = com.jayway.jsonpath.JsonPath.read(
-                response,
-                "$.id"
-        );
-
-        mockMvc.perform(post(
-                        "/api/v1/purchases/" + id + "/submit"
-                ).with(requester("alice")))
-                .andExpect(status().isOk());
-
-        jdbc.update("""
-                UPDATE purchase_request
-                   SET approval_in_progress = TRUE,
-                       approval_operation_id = ?,
-                       approval_started_at = CURRENT_TIMESTAMP
-                 WHERE id = ?
-                """,
-                UUID.randomUUID(),
-                UUID.fromString(id)
-        );
-
-        mockMvc.perform(post(
-                        "/api/v1/purchases/" + id + "/approve"
-                ).with(manager()))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("APPROVAL_IN_PROGRESS"));
-
-        verify(
-                budgetPort,
-                times(0)
-        ).checkBudget(any(Purchase.class), anyString());
-    }
-
-    @Test
-    void failedBudgetCheckLeavesSubmittedPurchaseAndClearsReservation() throws Exception {
-        String response = mockMvc.perform(post("/api/v1/purchases")
-                        .with(requester("alice"))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "businessKey":"PR-BUDGET-FAIL",
-                                  "title":"Laptop",
-                                  "quantity":1,
-                                  "price":100.00
-                                }
-                                """))
-                .andExpect(status().isCreated())
-                .andReturn()
-                .getResponse()
-                .getContentAsString();
-
-        String id = com.jayway.jsonpath.JsonPath.read(
-                response,
-                "$.id"
-        );
-
-        mockMvc.perform(post(
-                        "/api/v1/purchases/" + id + "/submit"
-                ).with(requester("alice")))
-                .andExpect(status().isOk());
-
-        doThrow(new DownstreamUnavailable("test unavailable"))
-                .when(budgetPort)
-                .checkBudget(any(Purchase.class), anyString());
-
-        mockMvc.perform(post(
-                        "/api/v1/purchases/" + id + "/approve"
-                ).with(manager()))
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.code").value("BUDGET_UNAVAILABLE"));
-
-        org.springframework.jdbc.core.RowMapper<Object[]> mapper =
-                (rs, rowNum) -> new Object[]{
-                        rs.getString("status"),
-                        rs.getBoolean("manager_approved"),
-                        rs.getBoolean("approval_in_progress")
-                };
-
-        Object[] state = jdbc.queryForObject(
-                """
-                SELECT status, manager_approved, approval_in_progress
-                FROM purchase_request
-                WHERE id = ?
-                """,
-                mapper,
-                UUID.fromString(id)
-        );
-
-        org.junit.jupiter.api.Assertions.assertEquals("SUBMITTED", state[0]);
-        org.junit.jupiter.api.Assertions.assertEquals(false, state[1]);
-        org.junit.jupiter.api.Assertions.assertEquals(false, state[2]);
-    }
 
     @Test
     void duplicateBusinessKeyReturnsConflict() throws Exception {
