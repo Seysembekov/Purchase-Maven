@@ -79,10 +79,7 @@ public class AuthController {
         return new TokenResponse(pair.accessToken(), pair.refreshToken(), "Bearer", AuthService.ACCESS_TOKEN_SECONDS);
     }
 
-    public record Credentials(
-            @NotBlank @Size(min = 3, max = 32) @Pattern(regexp = "[A-Za-z0-9._-]+") String username,
-            @NotBlank @Size(min = 8, max = 256) String password,
-            @Pattern(regexp = "(?i)REQUESTER|MANAGER") String role) { }
+    public record Credentials(@NotBlank @Size(min = 3, max = 32) @Pattern(regexp = "[A-Za-z0-9._-]+") String username, @NotBlank @Size(min = 8, max = 256) String password, @Pattern(regexp = "(?i)REQUESTER|MANAGER") String role) { }
 
     public record RefreshRequest(@NotBlank @Size(max = 4096) String refreshToken) { }
     public record TokenResponse(String accessToken, String refreshToken, String tokenType, long expiresIn) { }

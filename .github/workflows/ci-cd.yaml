@@ -15,7 +15,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -38,6 +37,17 @@ jobs:
         working-directory: purchase-service
         run: mvn -B verify
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build React frontend
+        working-directory: frontend
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+
       - name: Validate Docker Compose
         run: |
           cat > "$RUNNER_TEMP/compose-ci.env" <<'EOF_ENV'
@@ -46,7 +56,6 @@ jobs:
           APP_JWT_SECRET=ci-only-secret-value-for-validation
           APP_JWT_ISSUER=ci-validation
           EOF_ENV
-
           IMAGE_NAMESPACE=ghcr.io/ci IMAGE_TAG=ci docker compose \
             --env-file "$RUNNER_TEMP/compose-ci.env" \
             -f compose.yaml \
@@ -67,10 +76,8 @@ jobs:
     permissions:
       contents: read
       packages: write
-
     outputs:
       owner: ${{ steps.vars.outputs.owner }}
-
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -111,10 +118,8 @@ jobs:
     permissions:
       contents: read
       packages: write
-
     outputs:
       owner: ${{ steps.vars.outputs.owner }}
-
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -147,17 +152,59 @@ jobs:
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
 
+  publish-frontend:
+    name: Build and publish React frontend
+    needs: ci
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      owner: ${{ steps.vars.outputs.owner }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Normalize package owner
+        id: vars
+        run: echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ steps.vars.outputs.owner }}/purchase-management-frontend:${{ github.sha }}
+            ghcr.io/${{ steps.vars.outputs.owner }}/purchase-management-frontend:latest
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+
   deploy:
     name: Deploy to Oracle VM
     needs:
       - publish-auth
       - publish-purchase
+      - publish-frontend
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch)
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: read
-
     env:
       ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
       ORACLE_USER: ${{ secrets.ORACLE_USER }}
@@ -165,7 +212,6 @@ jobs:
       ORACLE_SSH_PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
       ORACLE_SSH_KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
       GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -181,30 +227,19 @@ jobs:
       - name: Configure SSH
         run: |
           install -d -m 700 "$HOME/.ssh"
-
           printf '%s\n' "$ORACLE_SSH_PRIVATE_KEY" > "$HOME/.ssh/id_ed25519"
           chmod 600 "$HOME/.ssh/id_ed25519"
-
           printf '%s\n' "$ORACLE_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/known_hosts"
-
           ssh-keygen -y -f "$HOME/.ssh/id_ed25519" > /dev/null
 
       - name: Copy deployment configuration
         run: |
           SSH_OPTS="-i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes"
-
-          ssh $SSH_OPTS "$ORACLE_USER@$ORACLE_HOST" \
-            "mkdir -p '$ORACLE_APP_DIR/nginx'"
-
-          scp $SSH_OPTS \
-            compose.yaml \
-            docker-compose.registry.yml \
-            "$ORACLE_USER@$ORACLE_HOST:$ORACLE_APP_DIR/"
-
-          scp $SSH_OPTS \
-            nginx/nginx.conf \
-            "$ORACLE_USER@$ORACLE_HOST:$ORACLE_APP_DIR/nginx/nginx.conf"
+          ssh $SSH_OPTS "$ORACLE_USER@$ORACLE_HOST" "mkdir -p '$ORACLE_APP_DIR/nginx'"
+          scp $SSH_OPTS compose.yaml docker-compose.registry.yml "$ORACLE_USER@$ORACLE_HOST:$ORACLE_APP_DIR/"
+          scp -r $SSH_OPTS frontend "$ORACLE_USER@$ORACLE_HOST:$ORACLE_APP_DIR/"
+          scp $SSH_OPTS nginx/nginx.conf "$ORACLE_USER@$ORACLE_HOST:$ORACLE_APP_DIR/nginx/nginx.conf"
 
       - name: Log in to GHCR on Oracle VM
         run: |
@@ -220,7 +255,6 @@ jobs:
         env:
           IMAGE_NAMESPACE: ghcr.io/${{ needs.publish-auth.outputs.owner }}
           IMAGE_TAG: ${{ github.sha }}
-
         run: |
           ssh \
             -i "$HOME/.ssh/id_ed25519" \
@@ -229,79 +263,41 @@ jobs:
             -o StrictHostKeyChecking=yes \
             "$ORACLE_USER@$ORACLE_HOST" \
             "APP_DIR='$ORACLE_APP_DIR' IMAGE_NAMESPACE='$IMAGE_NAMESPACE' IMAGE_TAG='$IMAGE_TAG' bash -s" <<'REMOTE_SCRIPT'
-
           set -euo pipefail
-
           cd "$APP_DIR"
-
           test -s .env
-
           umask 077
-
-          printf 'IMAGE_NAMESPACE=%s\nIMAGE_TAG=%s\n' \
-            "$IMAGE_NAMESPACE" "$IMAGE_TAG" > .deploy.env
-
+          printf 'IMAGE_NAMESPACE=%s\nIMAGE_TAG=%s\n' "$IMAGE_NAMESPACE" "$IMAGE_TAG" > .deploy.env
           dc() {
-            docker compose \
-              --env-file .env \
-              --env-file .deploy.env \
-              -f compose.yaml \
-              -f docker-compose.registry.yml \
-              "$@"
+            docker compose --env-file .env --env-file .deploy.env -f compose.yaml -f docker-compose.registry.yml "$@"
           }
-
           dc config --quiet
-
           dc pull
-
           docker logout ghcr.io > /dev/null
-
           dc up -d --no-build --remove-orphans
-
           for attempt in $(seq 1 48); do
-
             ready=1
-
-            for service in identity-db purchase-db auth-service purchase-service gateway; do
-
+            for service in identity-db purchase-db auth-service purchase-service frontend gateway; do
               container_id=$(dc ps -q "$service" || true)
-
               if [ -z "$container_id" ]; then
                 ready=0
                 continue
               fi
-
               if [ "$service" = gateway ]; then
-
                 status=$(docker inspect --format '{{.State.Status}}' "$container_id")
-
                 [ "$status" = running ] || ready=0
-
               else
-
-                status=$(docker inspect \
-                  --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
-                  "$container_id")
-
+                status=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container_id")
                 [ "$status" = healthy ] || ready=0
-
               fi
-
             done
-
             if [ "$ready" -eq 1 ]; then
               dc ps
               exit 0
             fi
-
             sleep 5
-
           done
-
           dc ps
-
-          dc logs --tail=120 auth-service purchase-service gateway
-
+          dc logs --tail=120 auth-service purchase-service frontend gateway
           exit 1
-
           REMOTE_SCRIPT

@@ -45,6 +45,17 @@ public class PurchaseController {
         return ResponseEntity.created(location).body(toResponse(created));
     }
 
+    @GetMapping
+    @Operation(summary = "List purchases visible to the authenticated user")
+    public ResponseEntity<List<PurchaseResponse>> list(Authentication authentication) {
+        List<PurchaseResponse> purchases = service
+                .listVisibleTo(actorId(authentication), isManager(authentication))
+                .stream()
+                .map(this::toResponse)
+                .toList();
+        return ResponseEntity.ok(purchases);
+    }
+
     @GetMapping("/{id}")
     @Operation(summary = "Get a purchase by UUID")
     @ApiResponse(responseCode = "403", description = "Purchase belongs to another requester")

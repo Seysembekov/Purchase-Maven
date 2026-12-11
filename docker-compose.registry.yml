@@ -4,3 +4,6 @@ services:
 
   purchase-service:
     image: ${IMAGE_NAMESPACE}/purchase-management-purchase-service:${IMAGE_TAG}
+
+  frontend:
+    image: ${IMAGE_NAMESPACE}/purchase-management-frontend:${IMAGE_TAG}

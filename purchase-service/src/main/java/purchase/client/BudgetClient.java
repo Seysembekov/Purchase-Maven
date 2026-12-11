@@ -26,14 +26,7 @@ public class BudgetClient implements BudgetPort {
     public void checkBudget(Purchase purchase, String idempotencyKey) {
         BigDecimal amount = purchase.getPrice().multiply(BigDecimal.valueOf(purchase.getQuantity()));
         try {
-            restClient.post()
-                    .uri("/api/v1/budget/check")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .header("Idempotency-Key", idempotencyKey)
-                    .body(new BudgetCheckRequest(
-                            purchase.getId().value(), purchase.getBusinessKey(), amount))
-                    .retrieve()
-                    .toBodilessEntity();
+            restClient.post().uri("/api/v1/budget/check").contentType(MediaType.APPLICATION_JSON).header("Idempotency-Key", idempotencyKey).body(new BudgetCheckRequest(purchase.getId().value(), purchase.getBusinessKey(), amount)).retrieve().toBodilessEntity();
         } catch (ResourceAccessException ex) {
             throw new DownstreamUnavailable("Budget Service is unavailable", ex);
         } catch (RestClientResponseException ex) {

@@ -222,6 +222,44 @@ class PurchaseControllerTest {
     }
 
     @Test
+    void requesterListContainsOnlyOwnPurchasesAndManagerListContainsAll() throws Exception {
+        mockMvc.perform(post("/api/v1/purchases")
+                        .with(requester("alice"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "businessKey":"PR-LIST-ALICE",
+                                  "title":"Laptop",
+                                  "quantity":1,
+                                  "price":100.00
+                                }
+                                """))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/v1/purchases")
+                        .with(requester("bob"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "businessKey":"PR-LIST-BOB",
+                                  "title":"Monitor",
+                                  "quantity":2,
+                                  "price":200.00
+                                }
+                                """))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(get("/api/v1/purchases").with(requester("alice")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", org.hamcrest.Matchers.hasSize(1)))
+                .andExpect(jsonPath("$[0].createdBy").value("alice"));
+
+        mockMvc.perform(get("/api/v1/purchases").with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", org.hamcrest.Matchers.hasSize(2)));
+    }
+
+    @Test
     void stableUserIdClaimIsUsedAsPurchaseOwnerWhenProvided() throws Exception {
         String userId = UUID.randomUUID().toString();
 

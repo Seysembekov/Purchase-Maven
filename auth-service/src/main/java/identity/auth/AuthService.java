@@ -43,13 +43,7 @@ public class AuthService {
     private final String issuer;
     private final long refreshTokenDays;
 
-    public AuthService(UserRepository userRepository,
-                       RefreshTokenRepository refreshTokenRepository,
-                       PasswordEncoder passwordEncoder,
-                       JwtEncoder jwtEncoder,
-                       @org.springframework.beans.factory.annotation.Qualifier("refreshJwtDecoder") JwtDecoder refreshJwtDecoder,
-                       @Value("${app.jwt.issuer}") String issuer,
-                       @Value("${app.auth.refresh-token-days:7}") long refreshTokenDays) {
+    public AuthService(UserRepository userRepository, RefreshTokenRepository refreshTokenRepository, PasswordEncoder passwordEncoder, JwtEncoder jwtEncoder, @org.springframework.beans.factory.annotation.Qualifier("refreshJwtDecoder") JwtDecoder refreshJwtDecoder, @Value("${app.jwt.issuer}") String issuer, @Value("${app.auth.refresh-token-days:7}") long refreshTokenDays) {
         this.userRepository = userRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.passwordEncoder = passwordEncoder;

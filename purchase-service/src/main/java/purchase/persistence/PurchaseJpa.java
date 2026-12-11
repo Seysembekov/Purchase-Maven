@@ -2,6 +2,7 @@ package purchase.persistence;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import jakarta.persistence.TypedQuery;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import purchase.domain.ApprovalInProgress;
@@ -78,6 +79,22 @@ public class PurchaseJpa {
         );
 
         return Optional.ofNullable(entity).map(mapper::toDomain);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Purchase> findAllVisibleTo(String actor, boolean manager) {
+        String jpql = manager
+                ? "select p from PurchaseEntity p order by p.createdAt desc"
+                : "select p from PurchaseEntity p where p.createdBy = :actor order by p.createdAt desc";
+
+        TypedQuery<PurchaseEntity> query = entityManager.createQuery(jpql, PurchaseEntity.class);
+        if (!manager) {
+            query.setParameter("actor", actor);
+        }
+
+        return query.getResultList().stream()
+                .map(mapper::toDomain)
+                .toList();
     }
 
     @Transactional
