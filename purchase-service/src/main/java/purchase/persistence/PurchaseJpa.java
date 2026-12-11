@@ -5,15 +5,12 @@ import jakarta.persistence.LockModeType;
 import jakarta.persistence.TypedQuery;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
-import purchase.domain.ApprovalInProgress;
 import purchase.domain.Purchase;
 import purchase.domain.PurchaseId;
 import purchase.domain.PurchaseNotFound;
 import purchase.domain.PurchaseStatusChange;
 import purchase.domain.status.PurchaseStatus;
 
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -104,95 +101,6 @@ public class PurchaseJpa {
         );
 
         return Optional.ofNullable(entity).map(mapper::toDomain);
-    }
-
-    @Transactional
-    public ApprovalReservation reserveApproval(
-            PurchaseId id,
-            OffsetDateTime staleBefore
-    ) {
-        PurchaseEntity entity = findEntityForUpdate(
-                UUID.fromString(id.value())
-        );
-
-        if (entity == null) {
-            throw new PurchaseNotFound(id);
-        }
-
-        Purchase purchase = mapper.toDomain(entity);
-
-        if (entity.isManagerApproved()) {
-            return ApprovalReservation.alreadyApproved(purchase);
-        }
-
-        if (!"SUBMITTED".equals(entity.getStatus())) {
-            throw new IllegalStateException(
-                    "Only submitted purchases can be approved"
-            );
-        }
-
-        boolean reservationIsFresh =
-                entity.isApprovalInProgress()
-                        && entity.getApprovalStartedAt() != null
-                        && entity.getApprovalStartedAt().isAfter(staleBefore);
-
-        if (reservationIsFresh) {
-            throw new ApprovalInProgress();
-        }
-
-        UUID operationId = UUID.randomUUID();
-
-        entity.setApprovalInProgress(true);
-        entity.setApprovalOperationId(operationId);
-        entity.setApprovalStartedAt(
-                OffsetDateTime.now(ZoneOffset.UTC)
-        );
-
-        entityManager.flush();
-
-        return new ApprovalReservation(
-                purchase,
-                operationId,
-                false
-        );
-    }
-
-    @Transactional
-    public boolean isApprovalReservationActive(
-            PurchaseId id,
-            UUID operationId
-    ) {
-        PurchaseEntity entity = entityManager.find(
-                PurchaseEntity.class,
-                UUID.fromString(id.value())
-        );
-
-        return entity != null
-                && entity.isApprovalInProgress()
-                && operationId.equals(entity.getApprovalOperationId());
-    }
-
-    @Transactional
-    public void clearApprovalReservation(
-            PurchaseId id,
-            UUID operationId
-    ) {
-        PurchaseEntity entity = entityManager.find(
-                PurchaseEntity.class,
-                UUID.fromString(id.value())
-        );
-
-        if (entity == null
-                || !entity.isApprovalInProgress()
-                || !operationId.equals(entity.getApprovalOperationId())) {
-            return;
-        }
-
-        entity.setApprovalInProgress(false);
-        entity.setApprovalOperationId(null);
-        entity.setApprovalStartedAt(null);
-
-        entityManager.flush();
     }
 
     @Transactional(readOnly = true)

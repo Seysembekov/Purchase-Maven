@@ -54,5 +54,5 @@ logging:
     level: "%5p correlationId=%X{correlationId:-}"
 
 app:
-  approval:
-    reservation-ttl: ${APPROVAL_RESERVATION_TTL:30s}
+  budget:
+    max-amount: ${PURCHASE_BUDGET_MAX_AMOUNT:1000000.00}

@@ -45,15 +45,6 @@ public class PurchaseEntity {
     @Column(name = "created_by", nullable = false, length = 100)
     private String createdBy;
 
-    @Column(name = "approval_in_progress", nullable = false)
-    private boolean approvalInProgress;
-
-    @Column(name = "approval_operation_id", columnDefinition = "uuid")
-    private UUID approvalOperationId;
-
-    @Column(name = "approval_started_at")
-    private OffsetDateTime approvalStartedAt;
-
     @Version
     @Column(name = "version", nullable = false)
     private long version;
@@ -84,12 +75,6 @@ public class PurchaseEntity {
     public void setDeliveryConfirmed(boolean deliveryConfirmed) { this.deliveryConfirmed = deliveryConfirmed; }
     public String getCreatedBy() { return createdBy; }
     public void setCreatedBy(String createdBy) { this.createdBy = createdBy; }
-    public boolean isApprovalInProgress() { return approvalInProgress; }
-    public void setApprovalInProgress(boolean approvalInProgress) { this.approvalInProgress = approvalInProgress; }
-    public UUID getApprovalOperationId() { return approvalOperationId; }
-    public void setApprovalOperationId(UUID approvalOperationId) { this.approvalOperationId = approvalOperationId; }
-    public OffsetDateTime getApprovalStartedAt() { return approvalStartedAt; }
-    public void setApprovalStartedAt(OffsetDateTime approvalStartedAt) { this.approvalStartedAt = approvalStartedAt; }
     public long getVersion() { return version; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
 }

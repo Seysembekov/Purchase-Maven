@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.persistence.LockTimeoutException;
 import jakarta.persistence.PessimisticLockException;
 import org.slf4j.Logger;
+import purchase.domain.BudgetExceededException;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -19,9 +20,6 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
-import purchase.domain.ApprovalInProgress;
-import purchase.domain.DownstreamRejected;
-import purchase.domain.DownstreamUnavailable;
 import purchase.domain.DuplicatePurchase;
 import purchase.domain.InvalidPurchaseId;
 import purchase.domain.PurchaseNotFound;
@@ -40,18 +38,18 @@ public class PurchaseExceptionHandler {
                 .body(new ApiErrorResponse(code, message, id));
     }
 
-    @ExceptionHandler(DownstreamUnavailable.class)
-    public ResponseEntity<ApiErrorResponse> handleDownstreamUnavailable(
-            DownstreamUnavailable ex, HttpServletRequest request) {
-        return error(HttpStatus.SERVICE_UNAVAILABLE, "BUDGET_UNAVAILABLE",
-                "budget service unavailable", request);
-    }
+    @ExceptionHandler(BudgetExceededException.class)
+    public ResponseEntity<ApiErrorResponse> handleBudgetExceeded(
+            BudgetExceededException ex,
+            HttpServletRequest request
+    ) {
 
-    @ExceptionHandler(DownstreamRejected.class)
-    public ResponseEntity<ApiErrorResponse> handleDownstreamRejected(
-            DownstreamRejected ex, HttpServletRequest request) {
-        return error(HttpStatus.UNPROCESSABLE_ENTITY, "BUDGET_REJECTED",
-                "budget service rejected the request", request);
+        return error(
+                HttpStatus.UNPROCESSABLE_ENTITY,
+                "BUDGET_EXCEEDED",
+                "purchase total exceeds the configured per-purchase budget limit",
+                request
+        );
     }
 
     @ExceptionHandler(AccessDeniedException.class)
@@ -106,12 +104,6 @@ public class PurchaseExceptionHandler {
         return error(HttpStatus.CONFLICT, "DUPLICATE", "purchase with this business key already exists", request);
     }
 
-    @ExceptionHandler(ApprovalInProgress.class)
-    public ResponseEntity<ApiErrorResponse> handleApprovalInProgress(
-            ApprovalInProgress ex, HttpServletRequest request) {
-        return error(HttpStatus.CONFLICT, "APPROVAL_IN_PROGRESS",
-                "another approval attempt is being processed; retry shortly", request);
-    }
 
     @ExceptionHandler({PessimisticLockingFailureException.class, OptimisticLockingFailureException.class,
             LockTimeoutException.class, PessimisticLockException.class})
