@@ -76,6 +76,14 @@ public class PurchaseService {
     }
 
     @Transactional(readOnly = true)
+    public List<Purchase> listVisibleTo(String actor, boolean manager) {
+        if (!manager && (actor == null || actor.isBlank())) {
+            throw new AccessDeniedException("Authenticated user identity is required");
+        }
+        return db.findAllVisibleTo(actor, manager);
+    }
+
+    @Transactional(readOnly = true)
     public Purchase getById(PurchaseId id, String actor, boolean manager) {
         Purchase purchase = db.findById(id).orElseThrow(() -> new PurchaseNotFound(id));
         ensureCanRead(purchase, actor, manager);

@@ -96,6 +96,21 @@ services:
     restart: unless-stopped
     logging: *default-logging
 
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: purchase-management-frontend:local
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    mem_limit: 128m
+    restart: unless-stopped
+    logging: *default-logging
+
   gateway:
     image: nginx:1.28-alpine
     ports:
@@ -106,6 +121,8 @@ services:
       auth-service:
         condition: service_healthy
       purchase-service:
+        condition: service_healthy
+      frontend:
         condition: service_healthy
     mem_limit: 128m
     restart: unless-stopped

@@ -1,0 +1,128 @@
+--- a/purchase-service/src/main/java/purchase/config/PurchaseService.java
++++ b/purchase-service/src/main/java/purchase/config/PurchaseService.java
+@@ -76,6 +76,14 @@
+     }
+ 
+     @Transactional(readOnly = true)
++    public List<Purchase> listVisibleTo(String actor, boolean manager) {
++        if (!manager && (actor == null || actor.isBlank())) {
++            throw new AccessDeniedException("Authenticated user identity is required");
++        }
++        return db.findAllVisibleTo(actor, manager);
++    }
++
++    @Transactional(readOnly = true)
+     public Purchase getById(PurchaseId id, String actor, boolean manager) {
+         Purchase purchase = db.findById(id).orElseThrow(() -> new PurchaseNotFound(id));
+         ensureCanRead(purchase, actor, manager);
+--- a/purchase-service/src/main/java/purchase/handler/PurchaseController.java
++++ b/purchase-service/src/main/java/purchase/handler/PurchaseController.java
+@@ -43,6 +43,17 @@
+         Purchase created = service.register(purchase);
+         URI location = URI.create("/api/v1/purchases/" + created.getId().value());
+         return ResponseEntity.created(location).body(toResponse(created));
++    }
++
++    @GetMapping
++    @Operation(summary = "List purchases visible to the authenticated user")
++    public ResponseEntity<List<PurchaseResponse>> list(Authentication authentication) {
++        List<PurchaseResponse> purchases = service
++                .listVisibleTo(actorId(authentication), isManager(authentication))
++                .stream()
++                .map(this::toResponse)
++                .toList();
++        return ResponseEntity.ok(purchases);
+     }
+ 
+     @GetMapping("/{id}")
+--- a/purchase-service/src/main/java/purchase/persistence/PurchaseJpa.java
++++ b/purchase-service/src/main/java/purchase/persistence/PurchaseJpa.java
+@@ -2,6 +2,7 @@
+ 
+ import jakarta.persistence.EntityManager;
+ import jakarta.persistence.LockModeType;
++import jakarta.persistence.TypedQuery;
+ import org.springframework.stereotype.Repository;
+ import org.springframework.transaction.annotation.Transactional;
+ import purchase.domain.ApprovalInProgress;
+@@ -78,6 +79,22 @@
+         );
+ 
+         return Optional.ofNullable(entity).map(mapper::toDomain);
++    }
++
++    @Transactional(readOnly = true)
++    public List<Purchase> findAllVisibleTo(String actor, boolean manager) {
++        String jpql = manager
++                ? "select p from PurchaseEntity p order by p.createdAt desc"
++                : "select p from PurchaseEntity p where p.createdBy = :actor order by p.createdAt desc";
++
++        TypedQuery<PurchaseEntity> query = entityManager.createQuery(jpql, PurchaseEntity.class);
++        if (!manager) {
++            query.setParameter("actor", actor);
++        }
++
++        return query.getResultList().stream()
++                .map(mapper::toDomain)
++                .toList();
+     }
+ 
+     @Transactional
+--- a/purchase-service/src/main/java/purchase/security/SecurityConfig.java
++++ b/purchase-service/src/main/java/purchase/security/SecurityConfig.java
+@@ -46,7 +46,7 @@
+                                 .hasAnyRole("REQUESTER", "MANAGER")
+                         .requestMatchers(HttpMethod.POST, "/api/v1/purchases")
+                                 .hasAnyRole("REQUESTER", "MANAGER")
+-                        .requestMatchers(HttpMethod.GET, "/api/v1/purchases/**")
++                        .requestMatchers(HttpMethod.GET, "/api/v1/purchases", "/api/v1/purchases/**")
+                                 .hasAnyRole("REQUESTER", "MANAGER")
+                         .anyRequest().denyAll())
+                 .oauth2ResourceServer(oauth2 -> oauth2
+--- a/purchase-service/src/test/java/purchase/handler/PurchaseControllerTest.java
++++ b/purchase-service/src/test/java/purchase/handler/PurchaseControllerTest.java
+@@ -222,6 +222,44 @@
+     }
+ 
+     @Test
++    void requesterListContainsOnlyOwnPurchasesAndManagerListContainsAll() throws Exception {
++        mockMvc.perform(post("/api/v1/purchases")
++                        .with(requester("alice"))
++                        .contentType(MediaType.APPLICATION_JSON)
++                        .content("""
++                                {
++                                  "businessKey":"PR-LIST-ALICE",
++                                  "title":"Laptop",
++                                  "quantity":1,
++                                  "price":100.00
++                                }
++                                """))
++                .andExpect(status().isCreated());
++
++        mockMvc.perform(post("/api/v1/purchases")
++                        .with(requester("bob"))
++                        .contentType(MediaType.APPLICATION_JSON)
++                        .content("""
++                                {
++                                  "businessKey":"PR-LIST-BOB",
++                                  "title":"Monitor",
++                                  "quantity":2,
++                                  "price":200.00
++                                }
++                                """))
++                .andExpect(status().isCreated());
++
++        mockMvc.perform(get("/api/v1/purchases").with(requester("alice")))
++                .andExpect(status().isOk())
++                .andExpect(jsonPath("$", org.hamcrest.Matchers.hasSize(1)))
++                .andExpect(jsonPath("$[0].createdBy").value("alice"));
++
++        mockMvc.perform(get("/api/v1/purchases").with(manager()))
++                .andExpect(status().isOk())
++                .andExpect(jsonPath("$", org.hamcrest.Matchers.hasSize(2)));
++    }
++
++    @Test
+     void stableUserIdClaimIsUsedAsPurchaseOwnerWhenProvided() throws Exception {
+         String userId = UUID.randomUUID().toString();
+ 

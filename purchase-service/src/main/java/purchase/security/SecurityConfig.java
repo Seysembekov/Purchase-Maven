@@ -14,10 +14,7 @@ import org.springframework.security.web.SecurityFilterChain;
 public class SecurityConfig {
 
     @Bean
-    public SecurityFilterChain securityFilterChain(
-            HttpSecurity http,
-            JwtAuthenticationEntryPoint entryPoint,
-            CustomAccessDeniedHandler accessDeniedHandler) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, JwtAuthenticationEntryPoint entryPoint, CustomAccessDeniedHandler accessDeniedHandler) throws Exception {
 
         JwtGrantedAuthoritiesConverter authorities = new JwtGrantedAuthoritiesConverter();
         authorities.setAuthoritiesClaimName("roles");
@@ -46,7 +43,7 @@ public class SecurityConfig {
                                 .hasAnyRole("REQUESTER", "MANAGER")
                         .requestMatchers(HttpMethod.POST, "/api/v1/purchases")
                                 .hasAnyRole("REQUESTER", "MANAGER")
-                        .requestMatchers(HttpMethod.GET, "/api/v1/purchases/**")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/purchases", "/api/v1/purchases/**")
                                 .hasAnyRole("REQUESTER", "MANAGER")
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth2 -> oauth2

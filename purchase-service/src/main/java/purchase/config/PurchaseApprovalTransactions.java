@@ -29,12 +29,7 @@ public class PurchaseApprovalTransactions {
     private final PurchasePolicy policy;
     private final Duration reservationTtl;
 
-    public PurchaseApprovalTransactions(
-            PurchaseJpa db,
-            @Qualifier("purchaseRule") PurchaseRule rules,
-            PurchasePolicy policy,
-            @Value("${app.approval.reservation-ttl:30s}") Duration reservationTtl,
-            @Value("${app.downstream.timeout:2s}") Duration budgetTimeout
+    public PurchaseApprovalTransactions(PurchaseJpa db, @Qualifier("purchaseRule") PurchaseRule rules, PurchasePolicy policy, @Value("${app.approval.reservation-ttl:30s}") Duration reservationTtl, @Value("${app.downstream.timeout:2s}") Duration budgetTimeout
     ) {
         if (reservationTtl == null || reservationTtl.isNegative() || reservationTtl.isZero()) {
             throw new IllegalArgumentException(
