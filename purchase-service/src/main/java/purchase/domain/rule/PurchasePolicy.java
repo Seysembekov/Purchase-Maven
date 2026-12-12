@@ -6,9 +6,7 @@ import purchase.domain.status.*;
 public class PurchasePolicy implements PurchaseRule {
 
     @Override
-    public void check(
-            Purchase purchase,
-            PurchaseStatus targetStatus
+    public void check(Purchase purchase, PurchaseStatus targetStatus
     ) {
         if (purchase == null || targetStatus == null) {
             throw new IllegalArgumentException(

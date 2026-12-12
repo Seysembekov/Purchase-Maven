@@ -23,13 +23,10 @@ import java.util.List;
 @SecurityRequirement(name = "bearerAuth")
 @RequestMapping("/api/v1/purchases")
 public class PurchaseController {
-
     private final PurchaseService service;
-
     public PurchaseController(PurchaseService service) {
         this.service = service;
     }
-
     @PostMapping
     @Operation(summary = "Create a purchase request")
     @ApiResponse(responseCode = "201", description = "Purchase created")
@@ -44,7 +41,6 @@ public class PurchaseController {
         URI location = URI.create("/api/v1/purchases/" + created.getId().value());
         return ResponseEntity.created(location).body(toResponse(created));
     }
-
     @GetMapping
     @Operation(summary = "List purchases visible to the authenticated user")
     public ResponseEntity<List<PurchaseResponse>> list(Authentication authentication) {
@@ -55,7 +51,6 @@ public class PurchaseController {
                 .toList();
         return ResponseEntity.ok(purchases);
     }
-
     @GetMapping("/{id}")
     @Operation(summary = "Get a purchase by UUID")
     @ApiResponse(responseCode = "403", description = "Purchase belongs to another requester")
@@ -65,7 +60,6 @@ public class PurchaseController {
         return ResponseEntity.ok(toResponse(service.getById(
                 parseId(id), actorId(authentication), isManager(authentication))));
     }
-
     @GetMapping("/{id}/history")
     @Operation(summary = "Get the status history of a purchase")
     public ResponseEntity<List<PurchaseHistoryResponse>> getHistory(
@@ -77,7 +71,6 @@ public class PurchaseController {
                 .toList();
         return ResponseEntity.ok(history);
     }
-
     @PostMapping("/{id}/submit")
     @Operation(summary = "Submit an owned purchase for manager approval")
     @ApiResponse(responseCode = "403", description = "Only the owner can submit the purchase")
@@ -113,13 +106,11 @@ public class PurchaseController {
 
     private String actorId(Authentication authentication) {
         if (authentication == null) {
-            throw new IllegalStateException("Authenticated principal is required");
-        }
+            throw new IllegalStateException("Authenticated principal is required");}
         if (authentication.getPrincipal() instanceof Jwt jwt) {
             String stableUserId = jwt.getClaimAsString("user_id");
             if (stableUserId != null && !stableUserId.isBlank()) {
-                return stableUserId;
-            }
+                return stableUserId;}
 
             return jwt.getSubject();
         }
@@ -141,17 +132,7 @@ public class PurchaseController {
     }
 
     private PurchaseResponse toResponse(Purchase purchase) {
-        return new PurchaseResponse(
-                purchase.getId().value(),
-                purchase.getBusinessKey(),
-                statusToken(purchase.getStatus()),
-                purchase.getProductName(),
-                purchase.getQuantity(),
-                purchase.getPrice(),
-                purchase.getCreatedBy(),
-                purchase.isManagerApproved(),
-                purchase.isStockAvailable(),
-                purchase.isDeliveryConfirmed());
+        return new PurchaseResponse(purchase.getId().value(), purchase.getBusinessKey(), statusToken(purchase.getStatus()), purchase.getProductName(), purchase.getQuantity(), purchase.getPrice(), purchase.getCreatedBy(), purchase.isManagerApproved(), purchase.isStockAvailable(), purchase.isDeliveryConfirmed());
     }
 
     private String statusToken(PurchaseStatus status) {

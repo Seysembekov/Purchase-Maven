@@ -7,14 +7,9 @@ import purchase.domain.status.Submitted;
 public class DraftRule implements PurchaseRule {
 
     @Override
-    public void check(
-            Purchase purchase,
-            PurchaseStatus targetStatus
+    public void check(Purchase purchase, PurchaseStatus targetStatus
     ) {
-        if (targetStatus instanceof Submitted) {
-            validateProduct(purchase);
-            validateQuantity(purchase);
-            validatePrice(purchase);
+        if (targetStatus instanceof Submitted) {validateProduct(purchase);validateQuantity(purchase);validatePrice(purchase);
         }
     }
 
