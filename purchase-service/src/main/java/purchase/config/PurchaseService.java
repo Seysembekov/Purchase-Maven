@@ -2,7 +2,7 @@ package purchase.config;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
+import purchase.domain.BudgetPort;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
@@ -32,47 +32,36 @@ public class PurchaseService {
 
     private static final Logger log =
             LoggerFactory.getLogger(PurchaseService.class);
-
+    private final BudgetPort budgetPort;
     private final PurchaseRule rules;
     private final PurchasePolicy policy;
     private final BudgetPolicy budgetPolicy;
     private final PurchaseJpa db;
 
-    public PurchaseService(
-            @Qualifier("purchaseRule") PurchaseRule rules,
-            PurchasePolicy policy,
-            BudgetPolicy budgetPolicy,
-            PurchaseJpa db
+    public PurchaseService(@Qualifier("purchaseRule") PurchaseRule rules, PurchasePolicy policy, BudgetPolicy budgetPolicy, BudgetPort budgetPort, PurchaseJpa db
     ) {
         this.rules = rules;
         this.policy = policy;
         this.budgetPolicy = budgetPolicy;
+        this.budgetPort = budgetPort;
         this.db = db;
     }
-
-    public void move(
-            Purchase purchase,
-            PurchaseStatus targetStatus
+    public void move(Purchase purchase, PurchaseStatus targetStatus
     ) {
-
         if (purchase == null || targetStatus == null) {
             throw new IllegalArgumentException(
                     "Purchase and target status are required"
             );
         }
-
         rules.check(purchase, targetStatus);
         purchase.changeStatus(targetStatus);
     }
 
     @Transactional
     public Purchase register(Purchase purchase) {
-
         try {
             db.insert(purchase);
-
         } catch (DataIntegrityViolationException ex) {
-
             if (isUniqueConstraintViolation(ex)) {
                 throw new DuplicatePurchase(
                         purchase.getBusinessKey(),
@@ -82,31 +71,17 @@ public class PurchaseService {
 
             throw ex;
         }
-
-        db.recordStatusChange(
-                purchase.getId(),
-                null,
-                purchase.getStatus(),
-                purchase.getCreatedBy(),
-                "Purchase created",
-                CorrelationIds.current()
+        db.recordStatusChange(purchase.getId(), null, purchase.getStatus(), purchase.getCreatedBy(), "Purchase created", CorrelationIds.current()
         );
-
-        log.info(
-                "Purchase {} created by {}",
-                purchase.getId().value(),
-                purchase.getCreatedBy()
+        log.info("Purchase {} created by {}", purchase.getId().value(), purchase.getCreatedBy()
         );
 
         return purchase;
     }
 
     @Transactional(readOnly = true)
-    public List<Purchase> listVisibleTo(
-            String actor,
-            boolean manager
+    public List<Purchase> listVisibleTo(String actor, boolean manager
     ) {
-
         if (!manager && (actor == null || actor.isBlank())) {
             throw new AccessDeniedException(
                     "Authenticated user identity is required"
@@ -117,12 +92,8 @@ public class PurchaseService {
     }
 
     @Transactional(readOnly = true)
-    public Purchase getById(
-            PurchaseId id,
-            String actor,
-            boolean manager
+    public Purchase getById(PurchaseId id, String actor, boolean manager
     ) {
-
         Purchase purchase = db.findById(id)
                 .orElseThrow(() -> new PurchaseNotFound(id));
 
@@ -132,47 +103,25 @@ public class PurchaseService {
     }
 
     @Transactional(readOnly = true)
-    public List<PurchaseStatusChange> getStatusHistory(
-            PurchaseId id,
-            String actor,
-            boolean manager
+    public List<PurchaseStatusChange> getStatusHistory(PurchaseId id, String actor, boolean manager
     ) {
-
         Purchase purchase = db.findById(id)
                 .orElseThrow(() -> new PurchaseNotFound(id));
-
         ensureCanRead(purchase, actor, manager);
-
         return db.findStatusHistory(id);
     }
 
     @Transactional
-    public Purchase submit(
-            PurchaseId purchaseId,
-            String actor
+    public Purchase submit(PurchaseId purchaseId, String actor
     ) {
-
         Purchase purchase = loadForUpdate(purchaseId);
-
         ensureOwner(purchase, actor);
-
         PurchaseStatus previous = purchase.getStatus();
-
         move(purchase, new Submitted());
+        persistTransition(purchase, previous, actor, "Submitted for manager approval");
 
-        persistTransition(
-                purchase,
-                previous,
-                actor,
-                "Submitted for manager approval"
+        log.info("Purchase {} submitted by {}", purchaseId.value(), actor
         );
-
-        log.info(
-                "Purchase {} submitted by {}",
-                purchaseId.value(),
-                actor
-        );
-
         return purchase;
     }
 
@@ -193,26 +142,27 @@ public class PurchaseService {
             return purchase;
         }
 
-        // Validate the status transition first.
+        // Validate the status transition.
         policy.check(purchase, new Approved());
 
-        // Check the purchase budget internally.
-        // No HTTP request or external Budget Service is involved.
+        // Keep the existing local budget validation.
         budgetPolicy.check(purchase);
+
+        // Ask the external Budget Service before changing the status.
+        budgetPort.check(purchase);
 
         PurchaseStatus previous = purchase.getStatus();
 
-        // Mark manager approval only after the budget check succeeds.
+        // Apply the approval only after both budget checks succeed.
         purchase.markManagerApproved();
 
-        // Apply the normal approval rules and change status.
         move(purchase, new Approved());
 
         persistTransition(
                 purchase,
                 previous,
                 actor,
-                "Manager approved after internal budget validation"
+                "Manager approved after budget validation"
         );
 
         log.info(
@@ -225,23 +175,15 @@ public class PurchaseService {
     }
 
     @Transactional
-    public Purchase confirmStockAvailability(
-            PurchaseId purchaseId,
-            String actor,
-            boolean manager
+    public Purchase confirmStockAvailability(PurchaseId purchaseId, String actor, boolean manager
     ) {
-
         requireManager(manager);
-
         Purchase purchase = loadForUpdate(purchaseId);
-
         if (purchase.getStatus() instanceof Ordered
                 || purchase.getStatus() instanceof Completed) {
             return purchase;
         }
-
         policy.check(purchase, new Ordered());
-
         PurchaseStatus previous = purchase.getStatus();
 
         purchase.markStockAvailable();

@@ -3,7 +3,7 @@ package purchase.config;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.access.AccessDeniedException;
-
+import purchase.domain.BudgetPort;
 import purchase.domain.BudgetExceededException;
 import purchase.domain.Purchase;
 import purchase.domain.PurchaseId;
@@ -23,6 +23,7 @@ import static org.mockito.Mockito.*;
 class PurchaseServiceTest {
 
     private PurchasePolicy policy;
+    private BudgetPort budgetPort;
     private PurchaseRule rules;
     private BudgetPolicy budgetPolicy;
     private PurchaseJpa db;
@@ -32,10 +33,10 @@ class PurchaseServiceTest {
     void setUp() {
 
         policy = new PurchasePolicy();
-
         budgetPolicy = new BudgetPolicy(
                 new BigDecimal("1000000.00")
         );
+        budgetPort = mock(BudgetPort.class);
 
         DraftRule draft = new DraftRule();
         ApprovalRule approval = new ApprovalRule();
@@ -56,6 +57,7 @@ class PurchaseServiceTest {
                 rules,
                 policy,
                 budgetPolicy,
+                budgetPort,
                 db
         );
     }
@@ -79,7 +81,7 @@ class PurchaseServiceTest {
 
         assertEquals(new Submitted(), purchase.getStatus());
         assertFalse(purchase.isManagerApproved());
-
+        verifyNoInteractions(budgetPort);
         verify(db, never()).update(any());
 
         verify(db, never()).recordStatusChange(
@@ -109,13 +111,13 @@ class PurchaseServiceTest {
         assertTrue(result.isManagerApproved());
 
         verify(db).update(purchase);
-
+        verify(budgetPort).check(purchase);
         verify(db).recordStatusChange(
                 any(),
                 any(),
                 any(),
                 eq("manager"),
-                eq("Manager approved after internal budget validation"),
+                eq("Manager approved after budget validation"),
                 any()
         );
     }
@@ -144,7 +146,7 @@ class PurchaseServiceTest {
         assertSame(purchase, result);
 
         verify(db, never()).update(any());
-
+        verifyNoInteractions(budgetPort);
         verify(db, never()).recordStatusChange(
                 any(), any(), any(), any(), any(), any()
         );

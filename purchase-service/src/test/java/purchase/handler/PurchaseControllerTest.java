@@ -2,6 +2,8 @@ package purchase.handler;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import purchase.domain.BudgetPort;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -25,6 +27,8 @@ class PurchaseControllerTest {
     @Autowired
     private MockMvc mockMvc;
 
+    @MockitoBean
+    private BudgetPort budgetPort;
     @Autowired
     private JdbcTemplate jdbc;
 
@@ -191,9 +195,8 @@ class PurchaseControllerTest {
                 .andExpect(jsonPath("$[3].newStatus").value("ORDERED"))
                 .andExpect(jsonPath("$[4].newStatus").value("COMPLETED"))
                 .andExpect(jsonPath("$[0].changeReason").value("Purchase created"))
-                .andExpect(jsonPath("$[2].changeReason").value(
-                        "Manager approved after internal budget validation"
-                ))
+                .andExpect(jsonPath("$[2].changeReason")
+                        .value("Manager approved after budget validation"))
                 .andExpect(jsonPath("$[2].correlationId").isNotEmpty());
 
         mockMvc.perform(post(

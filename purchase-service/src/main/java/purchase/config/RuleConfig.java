@@ -11,12 +11,10 @@ import java.util.List;
 
 @Configuration
 public class RuleConfig {
-
     @Bean
     PurchasePolicy purchasePolicy() {
         return new PurchasePolicy();
     }
-
     @Bean
     BudgetPolicy budgetPolicy(
             @Value("${app.budget.max-amount:1000000.00}")
@@ -46,20 +44,10 @@ public class RuleConfig {
     }
 
     @Bean
-    PurchaseRule purchaseRule(
-            PurchasePolicy policy,
-            DraftRule draft,
-            ApprovalRule approval,
-            OrderRule order,
-            CompletionRule completion
+    PurchaseRule purchaseRule(PurchasePolicy policy, DraftRule draft, ApprovalRule approval, OrderRule order, CompletionRule completion
     ) {
 
-        List<PurchaseRule> rules = List.of(
-                policy,
-                draft,
-                approval,
-                order,
-                completion
+        List<PurchaseRule> rules = List.of(policy, draft, approval, order, completion
         );
 
         return (purchase, target) ->

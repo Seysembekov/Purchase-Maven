@@ -50,21 +50,9 @@ public class PurchaseJpa {
     }
 
     @Transactional
-    public void recordStatusChange(
-            PurchaseId purchaseId,
-            PurchaseStatus previous,
-            PurchaseStatus current,
-            String changedBy,
-            String changeReason,
-            String correlationId
+    public void recordStatusChange(PurchaseId purchaseId, PurchaseStatus previous, PurchaseStatus current, String changedBy, String changeReason, String correlationId
     ) {
-        entityManager.persist(new PurchaseStatusHistoryEntity(
-                UUID.fromString(purchaseId.value()),
-                previous == null ? null : mapper.toStatusToken(previous),
-                mapper.toStatusToken(current),
-                changedBy,
-                changeReason,
-                correlationId
+        entityManager.persist(new PurchaseStatusHistoryEntity(UUID.fromString(purchaseId.value()), previous == null ? null : mapper.toStatusToken(previous), mapper.toStatusToken(current), changedBy, changeReason, correlationId
         ));
     }
 
@@ -117,13 +105,7 @@ public class PurchaseJpa {
                 )
                 .getResultList()
                 .stream()
-                .map(history -> new PurchaseStatusChange(
-                        history.getPreviousStatus(),
-                        history.getNewStatus(),
-                        history.getChangedBy(),
-                        history.getChangedAt(),
-                        history.getChangeReason(),
-                        history.getCorrelationId()
+                .map(history -> new PurchaseStatusChange(history.getPreviousStatus(), history.getNewStatus(), history.getChangedBy(), history.getChangedAt(), history.getChangeReason(), history.getCorrelationId()
                 ))
                 .toList();
     }
