@@ -2,6 +2,7 @@ package purchase.config;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
 import purchase.domain.BudgetPort;
 import purchase.domain.BudgetExceededException;
@@ -27,6 +28,7 @@ class PurchaseServiceTest {
     private PurchaseRule rules;
     private BudgetPolicy budgetPolicy;
     private PurchaseJpa db;
+    private ApplicationEventPublisher eventPublisher;
     private PurchaseService service;
 
     @BeforeEach
@@ -52,13 +54,15 @@ class PurchaseServiceTest {
         };
 
         db = mock(PurchaseJpa.class);
+        eventPublisher = mock(ApplicationEventPublisher.class);
 
         service = new PurchaseService(
                 rules,
                 policy,
                 budgetPolicy,
                 budgetPort,
-                db
+                db,
+                eventPublisher
         );
     }
 
