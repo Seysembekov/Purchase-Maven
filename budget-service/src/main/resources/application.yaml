@@ -21,6 +21,10 @@ management:
     health:
       show-details: never
 
+logging:
+  pattern:
+    level: "%5p correlationId=%X{correlationId:-}"
+
 info:
   app:
     name: Budget Service
