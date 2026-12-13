@@ -21,11 +21,13 @@ class BudgetControllerTest {
     void acceptsPurchaseWithinBudget() throws Exception {
         mockMvc.perform(post("/api/v1/budget/check")
                         .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-Correlation-Id", "test-correlation")
                         .content("""
                                 {
                                   "purchaseId": "purchase-1",
                                   "businessKey": "REQ-1001",
-                                  "amount": 750.00
+                                  "amount": 750.00,
+                                  "correlationId": "test-correlation"
                                 }
                                 """))
                 .andExpect(status().isOk());
@@ -35,11 +37,13 @@ class BudgetControllerTest {
     void rejectsPurchaseAboveBudget() throws Exception {
         mockMvc.perform(post("/api/v1/budget/check")
                         .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-Correlation-Id", "test-correlation")
                         .content("""
                                 {
                                   "purchaseId": "purchase-2",
                                   "businessKey": "REQ-1002",
-                                  "amount": 1000.01
+                                  "amount": 1000.01,
+                                  "correlationId": "test-correlation"
                                 }
                                 """))
                 .andExpect(status().isUnprocessableEntity());
@@ -49,11 +53,13 @@ class BudgetControllerTest {
     void rejectsInvalidRequest() throws Exception {
         mockMvc.perform(post("/api/v1/budget/check")
                         .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-Correlation-Id", "test-correlation")
                         .content("""
                                 {
                                   "purchaseId": "",
                                   "businessKey": "REQ-1003",
-                                  "amount": 0
+                                  "amount": 0,
+                                  "correlationId": "test-correlation"
                                 }
                                 """))
                 .andExpect(status().isBadRequest());
