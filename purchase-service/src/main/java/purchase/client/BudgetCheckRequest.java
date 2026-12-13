@@ -1,4 +1,3 @@
-
 package purchase.client;
 
 import java.math.BigDecimal;
@@ -6,6 +5,7 @@ import java.math.BigDecimal;
 public record BudgetCheckRequest(
         String purchaseId,
         String businessKey,
-        BigDecimal amount
+        BigDecimal amount,
+        String correlationId
 ) {
 }

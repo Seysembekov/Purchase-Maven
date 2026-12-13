@@ -15,6 +15,7 @@
     <modules>
         <module>auth-service</module>
         <module>purchase-service</module>
+        <module>budget-service</module>
     </modules>
 
 </project>
