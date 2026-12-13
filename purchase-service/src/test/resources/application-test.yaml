@@ -15,7 +15,13 @@ app:
   jwt:
     issuer: purchase-management
     secret: test-only-secret-key-for-purchase-service-2026
+
   budget:
     max-amount: 1000000.00
+
   approval:
     reservation-ttl: 30s
+
+  downstream:
+    base-url: http://127.0.0.1:9090
+    timeout: 2s
