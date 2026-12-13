@@ -28,6 +28,7 @@ jobs:
           cache-dependency-path: |
             auth-service/pom.xml
             purchase-service/pom.xml
+            budget-service/pom.xml
 
       - name: Verify Auth Service
         working-directory: auth-service
@@ -35,6 +36,10 @@ jobs:
 
       - name: Verify Purchase Service
         working-directory: purchase-service
+        run: mvn -B verify
+
+      - name: Verify Budget Service
+        working-directory: budget-service
         run: mvn -B verify
 
       - name: Set up Node.js
@@ -55,7 +60,6 @@ jobs:
           PURCHASE_DB_PASSWORD=ci-only-password
           APP_JWT_SECRET=ci-only-secret-value-for-validation
           APP_JWT_ISSUER=ci-validation
-          APP_DOWNSTREAM_BASEURL=http://127.0.0.1:9090
           EOF_ENV
 
           IMAGE_NAMESPACE=ghcr.io/ci IMAGE_TAG=ci docker compose \
@@ -154,6 +158,46 @@ jobs:
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
 
+  publish-budget:
+    name: Build and publish Budget Service
+    needs: ci
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Normalize package owner
+        id: vars
+        run: echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Budget Service
+        uses: docker/build-push-action@v6
+        with:
+          context: ./budget-service
+          file: ./budget-service/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ steps.vars.outputs.owner }}/purchase-management-budget-service:${{ github.sha }}
+            ghcr.io/${{ steps.vars.outputs.owner }}/purchase-management-budget-service:latest
+          cache-from: type=gha,scope=budget-service
+          cache-to: type=gha,mode=max,scope=budget-service
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+
   publish-frontend:
     name: Build and publish React frontend
     needs: ci
@@ -201,6 +245,7 @@ jobs:
     needs:
       - publish-auth
       - publish-purchase
+      - publish-budget
       - publish-frontend
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch)
     runs-on: ubuntu-latest
@@ -279,7 +324,7 @@ jobs:
           dc up -d --no-build --remove-orphans
           for attempt in $(seq 1 48); do
             ready=1
-            for service in identity-db purchase-db auth-service purchase-service frontend gateway; do
+            for service in identity-db purchase-db auth-service purchase-service budget-service frontend gateway; do
               container_id=$(dc ps -q "$service" || true)
               if [ -z "$container_id" ]; then
                 ready=0
@@ -300,6 +345,6 @@ jobs:
             sleep 5
           done
           dc ps
-          dc logs --tail=120 auth-service purchase-service frontend gateway
+          dc logs --tail=120 auth-service purchase-service budget-service frontend gateway
           exit 1
           REMOTE_SCRIPT
