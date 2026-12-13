@@ -13,6 +13,7 @@ import purchase.domain.rule.*;
 import purchase.domain.status.*;
 
 import purchase.persistence.PurchaseJpa;
+import purchase.events.PurchaseChangedEvent;
 
 import java.math.BigDecimal;
 import java.util.Optional;
@@ -246,6 +247,8 @@ class PurchaseServiceTest {
         verify(db, times(4)).recordStatusChange(
                 any(), any(), any(), any(), any(), any()
         );
+
+        verify(eventPublisher, times(4)).publishEvent(any(PurchaseChangedEvent.class));
     }
 
     private Purchase submittedPurchase(
