@@ -7,7 +7,7 @@ purchase lifecycle rules, JPA persistence, and database migrations.
 
 The project uses Spring Boot, Hibernate, JPA, PostgreSQL, and Flyway.
 
-There is no REST API in this lab.
+The project exposes REST APIs for authentication, purchase management, and budget checks.
 
 ## Purchase model
 
@@ -124,3 +124,21 @@ ORDER BY table_name;
 ```
 
 Expected tables include `app_user`, `purchase_request`, `refresh_token`, and `flyway_schema_history`.
+
+
+## Budget Service
+
+The Budget Service is a separate Spring Boot application used by Purchase Service before a manager approves a purchase.
+
+It provides:
+
+- `POST /api/v1/budget/check` — checks whether the total amount for one purchase is within the configured limit.
+- `GET /actuator/health` — health endpoint used by Docker Compose.
+
+The service receives the purchase ID, business key, and total amount. It returns HTTP 200 when the amount is accepted and HTTP 422 when it is above the configured limit. Invalid request data returns HTTP 400.
+
+The maximum amount is configured with `BUDGET_MAX_AMOUNT`. Purchase Service has its own local limit, configured with `PURCHASE_BUDGET_MAX_AMOUNT`. Both default to `1000000.00`, but they can be set separately.
+
+Inside Docker Compose, Purchase Service calls Budget Service at `http://budget-service:9090`. The Budget Service port is not published to the host; it is available only on the internal Compose network.
+
+This version checks the limit for each purchase independently. It does not maintain a shared remaining balance or reserve money across multiple purchases.
