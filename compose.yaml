@@ -70,12 +70,31 @@ services:
     restart: unless-stopped
     logging: *default-logging
 
+  budget-service:
+    build:
+      context: ./budget-service
+      dockerfile: Dockerfile
+    environment:
+      BUDGET_MAX_AMOUNT: ${PURCHASE_BUDGET_MAX_AMOUNT:-1000000.00}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9090/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    mem_limit: 512m
+    init: true
+    restart: unless-stopped
+    logging: *default-logging
+
   purchase-service:
     build:
       context: ./purchase-service
       dockerfile: Dockerfile
     depends_on:
       purchase-db:
+        condition: service_healthy
+      budget-service:
         condition: service_healthy
     ports:
       - "8081:8080"
@@ -87,9 +106,7 @@ services:
       APP_JWT_SECRET: ${APP_JWT_SECRET:?Set APP_JWT_SECRET in the root .env}
       APP_JWT_ISSUER: ${APP_JWT_ISSUER:?Set APP_JWT_ISSUER in the root .env}
       PURCHASE_BUDGET_MAX_AMOUNT: ${PURCHASE_BUDGET_MAX_AMOUNT:-1000000.00}
-      APP_DOWNSTREAM_BASEURL: ${APP_DOWNSTREAM_BASEURL:?Set APP_DOWNSTREAM_BASEURL in the root .env}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+      APP_DOWNSTREAM_BASEURL: http://budget-service:9090
     mem_limit: 2g
     init: true
     restart: unless-stopped
