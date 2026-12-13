@@ -5,11 +5,14 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import purchase.config.PurchaseService;
+import purchase.events.PurchaseEventStream;
 import purchase.domain.Purchase;
 import purchase.domain.PurchaseId;
 import purchase.domain.InvalidPurchaseId;
@@ -24,8 +27,11 @@ import java.util.List;
 @RequestMapping("/api/v1/purchases")
 public class PurchaseController {
     private final PurchaseService service;
-    public PurchaseController(PurchaseService service) {
+    private final PurchaseEventStream eventStream;
+
+    public PurchaseController(PurchaseService service, PurchaseEventStream eventStream) {
         this.service = service;
+        this.eventStream = eventStream;
     }
     @PostMapping
     @Operation(summary = "Create a purchase request")
@@ -41,6 +47,12 @@ public class PurchaseController {
         URI location = URI.create("/api/v1/purchases/" + created.getId().value());
         return ResponseEntity.created(location).body(toResponse(created));
     }
+    @GetMapping(value = "/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @Operation(summary = "Subscribe to purchase status updates")
+    public SseEmitter events(Authentication authentication) {
+        return eventStream.subscribe(actorId(authentication), isManager(authentication));
+    }
+
     @GetMapping
     @Operation(summary = "List purchases visible to the authenticated user")
     public ResponseEntity<List<PurchaseResponse>> list(Authentication authentication) {

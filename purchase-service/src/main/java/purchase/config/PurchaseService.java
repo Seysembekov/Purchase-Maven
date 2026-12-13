@@ -2,7 +2,9 @@ package purchase.config;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import purchase.domain.BudgetPort;
+import purchase.events.PurchaseChangedEvent;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
@@ -25,6 +27,7 @@ import purchase.persistence.PurchaseJpa;
 import purchase.security.CorrelationIds;
 
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.List;
 
 @Service
@@ -37,14 +40,22 @@ public class PurchaseService {
     private final PurchasePolicy policy;
     private final BudgetPolicy budgetPolicy;
     private final PurchaseJpa db;
+    private final ApplicationEventPublisher eventPublisher;
 
-    public PurchaseService(@Qualifier("purchaseRule") PurchaseRule rules, PurchasePolicy policy, BudgetPolicy budgetPolicy, BudgetPort budgetPort, PurchaseJpa db
+    public PurchaseService(
+            @Qualifier("purchaseRule") PurchaseRule rules,
+            PurchasePolicy policy,
+            BudgetPolicy budgetPolicy,
+            BudgetPort budgetPort,
+            PurchaseJpa db,
+            ApplicationEventPublisher eventPublisher
     ) {
         this.rules = rules;
         this.policy = policy;
         this.budgetPolicy = budgetPolicy;
         this.budgetPort = budgetPort;
         this.db = db;
+        this.eventPublisher = eventPublisher;
     }
     public void move(Purchase purchase, PurchaseStatus targetStatus
     ) {
@@ -73,6 +84,8 @@ public class PurchaseService {
         }
         db.recordStatusChange(purchase.getId(), null, purchase.getStatus(), purchase.getCreatedBy(), "Purchase created", CorrelationIds.current()
         );
+        publishChanged(purchase, purchase.getCreatedBy());
+
         log.info("Purchase {} created by {}", purchase.getId().value(), purchase.getCreatedBy()
         );
 
@@ -268,6 +281,29 @@ public class PurchaseService {
                 reason,
                 CorrelationIds.current()
         );
+
+        publishChanged(purchase, actor);
+    }
+
+    private void publishChanged(Purchase purchase, String actor) {
+        eventPublisher.publishEvent(new PurchaseChangedEvent(
+                purchase.getId().value(),
+                purchase.getBusinessKey(),
+                statusToken(purchase.getStatus()),
+                purchase.getCreatedBy(),
+                actor,
+                Instant.now(),
+                CorrelationIds.current()
+        ));
+    }
+
+    private String statusToken(PurchaseStatus status) {
+        if (status instanceof Draft) return "DRAFT";
+        if (status instanceof Submitted) return "SUBMITTED";
+        if (status instanceof Approved) return "APPROVED";
+        if (status instanceof Ordered) return "ORDERED";
+        if (status instanceof Completed) return "COMPLETED";
+        throw new IllegalArgumentException("Unknown purchase status");
     }
 
     private void ensureCanRead(

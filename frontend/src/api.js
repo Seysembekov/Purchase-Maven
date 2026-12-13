@@ -155,6 +155,81 @@ export async function listPurchases() {
   return apiRequest('/api/v1/purchases');
 }
 
+export async function connectPurchaseEvents({ onEvent, onOpen, signal }) {
+  const openStream = async (token) => fetch(`${API_ROOT}/api/v1/purchases/events`, {
+    method: 'GET',
+    headers: {
+      Accept: 'text/event-stream',
+      Authorization: `Bearer ${token}`,
+      'X-Requested-With': 'XMLHttpRequest',
+    },
+    credentials: 'same-origin',
+    cache: 'no-store',
+    signal,
+  });
+
+  let { accessToken } = getTokens();
+  if (!accessToken) throw new Error('Требуется авторизация.');
+
+  let response = await openStream(accessToken);
+  if (response.status === 401) {
+    accessToken = await refreshAccessToken();
+    response = await openStream(accessToken);
+  }
+
+  if (!response.ok) {
+    const body = await readResponse(response);
+    throw errorFrom(response.status, body);
+  }
+  if (!response.body) {
+    throw new Error('Браузер не поддерживает потоковые обновления.');
+  }
+
+  onOpen?.();
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  const handleFrame = async (frame) => {
+    let eventName = 'message';
+    const data = [];
+
+    for (const line of frame.split(/\r?\n/)) {
+      if (line.startsWith('event:')) {
+        eventName = line.slice(6).trim();
+      } else if (line.startsWith('data:')) {
+        data.push(line.slice(5).trimStart());
+      }
+    }
+
+    if (eventName === 'purchase-updated' && data.length) {
+      try {
+        await onEvent?.(JSON.parse(data.join('\n')));
+      } catch (error) {
+        console.error('Could not process purchase update event:', error);
+      }
+    }
+  };
+
+  try {
+    while (!signal?.aborted) {
+      const { value, done } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const frames = buffer.split(/\r?\n\r?\n/);
+      buffer = frames.pop() || '';
+
+      for (const frame of frames) {
+        if (frame.trim()) await handleFrame(frame);
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 export async function getPurchase(id) {
   return apiRequest(`/api/v1/purchases/${encodeURIComponent(id)}`);
 }

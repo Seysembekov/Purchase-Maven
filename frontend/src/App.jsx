@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   apiRequest,
   clearTokens,
+  connectPurchaseEvents,
   createPurchase,
   getAccessClaims,
   getCurrentUser,
@@ -308,6 +309,9 @@ function App() {
   const [history, setHistory] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [toast, setToast] = useState(null);
+  const [liveConnected, setLiveConnected] = useState(false);
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
   const isManager = user?.authorities?.includes('ROLE_MANAGER') || false;
   const username = user?.username || 'Пользователь';
   const creatorLabel = (purchase) => creatorNames[purchase?.createdBy] || (isUuid(purchase?.createdBy) ? `ID ${purchase.createdBy.slice(0, 8)}` : purchase?.createdBy || 'Неизвестно');
@@ -370,6 +374,74 @@ function App() {
       .finally(() => { if (alive) setBooting(false); });
     return () => { alive = false; };
   }, [acceptProfile]);
+
+  useEffect(() => {
+    if (!user) return undefined;
+
+    const controller = new AbortController();
+    let retryTimer = null;
+    let retryDelay = 1000;
+    let stopped = false;
+
+    async function connect() {
+      try {
+        await connectPurchaseEvents({
+          signal: controller.signal,
+          onOpen: () => {
+            if (!stopped) {
+              retryDelay = 1000;
+              setLiveConnected(true);
+            }
+          },
+          onEvent: async (event) => {
+            if (stopped) return;
+
+            await loadList(isManager);
+
+            const openPurchase = selectedRef.current;
+            if (openPurchase?.id === event.purchaseId) {
+              try {
+                const [fresh, events] = await Promise.all([
+                  getPurchase(event.purchaseId),
+                  getPurchaseHistory(event.purchaseId),
+                ]);
+                if (!stopped) {
+                  setSelected(fresh);
+                  setHistory(Array.isArray(events) ? events : []);
+                }
+              } catch {
+                // The next event or a manual open will load the latest details.
+              }
+            }
+
+            if (event.changedBy && event.changedBy !== user.userId) {
+              const status = STATUS_LABELS[event.status] || event.status;
+              notify(`Заявка ${event.businessKey} обновлена: ${status}.`);
+            }
+          },
+        });
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          console.warn('Purchase event stream disconnected:', error);
+        }
+      } finally {
+        if (!controller.signal.aborted && !stopped) {
+          setLiveConnected(false);
+          retryTimer = window.setTimeout(connect, retryDelay);
+          retryDelay = Math.min(retryDelay * 2, 10000);
+        }
+      }
+    }
+
+    connect();
+
+    return () => {
+      stopped = true;
+      controller.abort();
+      window.clearTimeout(retryTimer);
+      setLiveConnected(false);
+    };
+  }, [user?.userId, isManager, loadList, notify]);
 
   const requesterItems = items;
   const pendingItems = useMemo(() => items.filter((item) => item.status === 'SUBMITTED'), [items]);
@@ -469,7 +541,7 @@ function App() {
           {isManager && <button className={`nav-item ${view === 'queue' ? 'active' : ''}`} onClick={() => setView('queue')}><Icon name="inbox" /><span>На согласовании</span>{stats.submitted > 0 && <span className="nav-count nav-count-alert">{stats.submitted}</span>}</button>}
         </nav>
         <div className="sidebar-bottom">
-          <div className="sidebar-status"><span className="online-dot" /> Система доступна</div>
+          <div className="sidebar-status"><span className={`online-dot ${liveConnected ? '' : 'offline'}`} /> {liveConnected ? 'Обновления в реальном времени' : 'Переподключаемся…'}</div>
           <div className="user-mini"><div className="avatar">{username.slice(0, 1).toUpperCase()}</div><div className="user-mini-copy"><strong>{username}</strong><span>{isManager ? 'Менеджер' : 'Пользователь'}</span></div><button className="logout-button" onClick={handleLogout} title="Выйти"><Icon name="logout" /></button></div>
         </div>
       </aside>
