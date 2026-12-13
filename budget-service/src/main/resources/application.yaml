@@ -1,0 +1,27 @@
+spring:
+  application:
+    name: budget-service
+
+server:
+  port: ${PORT:9090}
+  error:
+    include-message: never
+    include-stacktrace: never
+
+app:
+  budget:
+    max-amount: ${BUDGET_MAX_AMOUNT:1000000.00}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+info:
+  app:
+    name: Budget Service
+    description: Checks whether a purchase amount is within the configured limit
