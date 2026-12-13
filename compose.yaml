@@ -87,7 +87,9 @@ services:
       APP_JWT_SECRET: ${APP_JWT_SECRET:?Set APP_JWT_SECRET in the root .env}
       APP_JWT_ISSUER: ${APP_JWT_ISSUER:?Set APP_JWT_ISSUER in the root .env}
       PURCHASE_BUDGET_MAX_AMOUNT: ${PURCHASE_BUDGET_MAX_AMOUNT:-1000000.00}
-
+      APP_DOWNSTREAM_BASEURL: ${APP_DOWNSTREAM_BASEURL:?Set APP_DOWNSTREAM_BASEURL in the root .env}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     mem_limit: 2g
     init: true
     restart: unless-stopped
