@@ -10,6 +10,7 @@ import purchase.domain.BudgetPort;
 import purchase.domain.DownstreamRejected;
 import purchase.domain.DownstreamUnavailable;
 import purchase.domain.Purchase;
+import purchase.security.CorrelationIds;
 
 import java.math.BigDecimal;
 
@@ -33,7 +34,8 @@ public class BudgetClient implements BudgetPort {
         BudgetCheckRequest request = new BudgetCheckRequest(
                 purchase.getId().value(),
                 purchase.getBusinessKey(),
-                amount
+                amount,
+                CorrelationIds.current()
         );
 
         try {
