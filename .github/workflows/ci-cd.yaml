@@ -55,7 +55,9 @@ jobs:
           PURCHASE_DB_PASSWORD=ci-only-password
           APP_JWT_SECRET=ci-only-secret-value-for-validation
           APP_JWT_ISSUER=ci-validation
+          APP_DOWNSTREAM_BASEURL=http://127.0.0.1:9090
           EOF_ENV
+
           IMAGE_NAMESPACE=ghcr.io/ci IMAGE_TAG=ci docker compose \
             --env-file "$RUNNER_TEMP/compose-ci.env" \
             -f compose.yaml \
