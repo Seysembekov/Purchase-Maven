@@ -195,7 +195,7 @@ export async function connectPurchaseEvents({ onEvent, onOpen, signal }) {
     let eventName = 'message';
     const data = [];
 
-    for (const line of frame.split(/\\r?\\n/)) {
+    for (const line of frame.split(/\r?\n/)) {
       if (line.startsWith('event:')) {
         eventName = line.slice(6).trim();
       } else if (line.startsWith('data:')) {
@@ -205,7 +205,7 @@ export async function connectPurchaseEvents({ onEvent, onOpen, signal }) {
 
     if (eventName === 'purchase-updated' && data.length) {
       try {
-        await onEvent?.(JSON.parse(data.join('\\n')));
+        await onEvent?.(JSON.parse(data.join('\n')));
       } catch (error) {
         console.error('Could not process purchase update event:', error);
       }
@@ -218,7 +218,7 @@ export async function connectPurchaseEvents({ onEvent, onOpen, signal }) {
       if (done) break;
 
       buffer += decoder.decode(value, { stream: true });
-      const frames = buffer.split(/\\r?\\n\\r?\\n/);
+      const frames = buffer.split(/\r?\n\r?\n/);
       buffer = frames.pop() || '';
 
       for (const frame of frames) {
