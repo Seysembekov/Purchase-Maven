@@ -6,7 +6,6 @@ import purchase.domain.status.PurchaseStatus;
 import java.math.BigDecimal;
 
 public class Purchase {
-
     private final PurchaseId id;
     private final String businessKey;
     private final String productName;

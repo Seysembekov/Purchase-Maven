@@ -10,3 +10,6 @@ app:
     issuer: ${APP_JWT_ISSUER:purchase-management}
     secret: ${APP_JWT_SECRET:local-development-only-secret-change-me-32-bytes}
 
+  downstream:
+    base-url: ${APP_DOWNSTREAM_BASEURL:http://127.0.0.1:9090}
+    timeout: 2s

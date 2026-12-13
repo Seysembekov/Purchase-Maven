@@ -10,3 +10,7 @@ app:
     issuer: ${APP_JWT_ISSUER:purchase-management}
     secret: ${APP_JWT_SECRET}
 
+  downstream:
+    base-url: ${APP_DOWNSTREAM_BASEURL}
+    timeout: 2s
+

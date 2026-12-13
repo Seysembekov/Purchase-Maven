@@ -15,17 +15,14 @@ public record CreatePurchaseRequest(
         @NotBlank(message = "must not be blank")
         @Schema(description = "Unique business key", example = "PR-2026-001", requiredMode = Schema.RequiredMode.REQUIRED)
         String businessKey,
-
         @NotBlank(message = "must not be blank")
         @Size(max = 120)
         @Schema(description = "Product title", example = "Business laptop", maxLength = 120, requiredMode = Schema.RequiredMode.REQUIRED)
         String title,
-
         @NotNull
         @Min(1)
         @Schema(description = "Number of units", example = "2", minimum = "1", requiredMode = Schema.RequiredMode.REQUIRED)
         Integer quantity,
-
         @NotNull
         @DecimalMin(value = "0.01")
         @Digits(integer = 10, fraction = 2)

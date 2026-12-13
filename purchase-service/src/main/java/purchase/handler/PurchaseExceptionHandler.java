@@ -4,6 +4,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.persistence.LockTimeoutException;
 import jakarta.persistence.PessimisticLockException;
 import org.slf4j.Logger;
+import purchase.domain.DownstreamUnavailable;
+import purchase.domain.DownstreamRejected;
 import purchase.domain.BudgetExceededException;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -38,6 +40,39 @@ public class PurchaseExceptionHandler {
                 .body(new ApiErrorResponse(code, message, id));
     }
 
+    @ExceptionHandler(DownstreamUnavailable.class)
+    public ResponseEntity<ApiErrorResponse> handleDownstreamUnavailable(
+            DownstreamUnavailable ex,
+            HttpServletRequest request
+    ) {
+        String id = CorrelationIds.current();
+
+        log.warn("DOWNSTREAM unavailable; correlationId={}", id);
+
+        return error(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "DOWNSTREAM",
+                "downstream unavailable",
+                request
+        );
+    }
+
+    @ExceptionHandler(DownstreamRejected.class)
+    public ResponseEntity<ApiErrorResponse> handleDownstreamRejected(
+            DownstreamRejected ex,
+            HttpServletRequest request
+    ) {
+        String id = CorrelationIds.current();
+
+        log.warn("DOWNSTREAM_REJECTED; correlationId={}", id);
+
+        return error(
+                HttpStatus.UNPROCESSABLE_ENTITY,
+                "DOWNSTREAM_REJECTED",
+                "downstream rejected the request",
+                request
+        );
+    }
     @ExceptionHandler(BudgetExceededException.class)
     public ResponseEntity<ApiErrorResponse> handleBudgetExceeded(
             BudgetExceededException ex,
