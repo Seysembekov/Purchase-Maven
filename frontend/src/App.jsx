@@ -541,7 +541,7 @@ function App() {
           {isManager && <button className={`nav-item ${view === 'queue' ? 'active' : ''}`} onClick={() => setView('queue')}><Icon name="inbox" /><span>На согласовании</span>{stats.submitted > 0 && <span className="nav-count nav-count-alert">{stats.submitted}</span>}</button>}
         </nav>
         <div className="sidebar-bottom">
-          <div className="sidebar-status"><span className="online-dot" /> {liveConnected ? 'Обновления в реальном времени' : 'Подключаем обновления…'}</div>
+          <div className="sidebar-status"><span className={`online-dot ${liveConnected ? '' : 'offline'}`} /> {liveConnected ? 'Обновления в реальном времени' : 'Переподключаемся…'}</div>
           <div className="user-mini"><div className="avatar">{username.slice(0, 1).toUpperCase()}</div><div className="user-mini-copy"><strong>{username}</strong><span>{isManager ? 'Менеджер' : 'Пользователь'}</span></div><button className="logout-button" onClick={handleLogout} title="Выйти"><Icon name="logout" /></button></div>
         </div>
       </aside>
