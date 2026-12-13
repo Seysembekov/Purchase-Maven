@@ -75,7 +75,7 @@ services:
       context: ./budget-service
       dockerfile: Dockerfile
     environment:
-      BUDGET_MAX_AMOUNT: ${PURCHASE_BUDGET_MAX_AMOUNT:-1000000.00}
+      BUDGET_MAX_AMOUNT: ${BUDGET_MAX_AMOUNT:-1000000.00}
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9090/actuator/health || exit 1"]
       interval: 10s
